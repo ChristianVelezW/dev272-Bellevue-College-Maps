@@ -1,3 +1,12 @@
+import { getBuildings } from "@/api/building";
+import { createIssueReport } from "@/api/reports";
+import { colors } from "@/constants/colors";
+import { campusGraph, campusWalkways } from "@/data/campusGraph";
+import { useGuidance } from "@/hooks/useGuidance";
+import type { CampusBuilding } from "@/types/campus";
+import { buildManeuvers } from "@/utils/maneuvers";
+import { getRouteProgress } from "@/utils/progress";
+import { shortestRoute } from "@/utils/routing";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   fireEvent,
@@ -6,33 +15,56 @@ import {
   waitFor,
   within,
 } from "@testing-library/react-native";
-import { Linking } from "react-native";
-import { campusGraph, campusWalkways } from "@/data/campusGraph";
-import { colors } from "@/constants/colors";
-import { useGuidance } from "@/hooks/useGuidance";
-import { buildManeuvers } from "@/utils/maneuvers";
-import { getRouteProgress } from "@/utils/progress";
-import { shortestRoute } from "@/utils/routing";
+import { Alert, Linking, Pressable, Text } from "react-native";
 import NavigationScreen from "../app/navigate/[roomId]";
 import SavePlace from "../app/place/new";
 import ReportIssue from "../app/report";
-
 const mockReplace = jest.fn();
 const mockBack = jest.fn();
 let mockRoomId: string | string[] = "C-102";
 let mockAvoidStairs = false;
-const mockBuildings = [
+const mockBuildings: CampusBuilding[] = [
   {
     id: "C",
     code: "C",
     name: "Student Union",
-    rooms: [{ id: "room-key", number: "C-102", floor: 1, is_accessible: true }],
+    category: "Dining",
+    hours: "Open until 7:00 PM",
+    walk_time: "3 min walk",
+    floors: [1, 2],
+    tags: ["Accessible entry"],
+    rooms: [
+      {
+        id: "room-key",
+        building_id: "C",
+        number: "C-102",
+        name: "Main Dining Commons",
+        floor: 1,
+        type: "Study",
+        is_accessible: true,
+      },
+    ],
   },
   {
     id: "D",
     code: "D",
     name: "D Building",
-    rooms: [{ id: "D-204", number: "D-204", floor: 2, is_accessible: true }],
+    category: "Library",
+    hours: "Open until 8:00 PM",
+    walk_time: "2 min walk",
+    floors: [1, 2],
+    tags: ["Accessible entry"],
+    rooms: [
+      {
+        id: "D-204",
+        building_id: "D",
+        number: "D-204",
+        name: "Media Lab",
+        floor: 2,
+        type: "Computer Lab",
+        is_accessible: true,
+      },
+    ],
   },
 ];
 jest.mock("@/context/CampusContext", () => ({
@@ -47,6 +79,13 @@ const mockGuidance = jest.mocked(useGuidance);
 const d = [...campusGraph.nodes.values()].find(
   (node) => node.entrance?.buildingId === "D",
 )!;
+jest.mock("@/api/building", () => ({
+  getBuildings: jest.fn(),
+}));
+
+jest.mock("@/api/reports", () => ({
+  createIssueReport: jest.fn(),
+}));
 const route = shortestRoute(campusGraph, d.id, "C")!;
 const maneuvers = buildManeuvers(route, "Student Union");
 const midpoint = {
@@ -64,10 +103,36 @@ const guiding: ReturnType<typeof useGuidance> = {
   position: midpoint,
 };
 
-jest.mock("react-native-element-dropdown", () => ({
-  Dropdown: () => null,
-}));
+type MockDropdownProps = {
+  data?: { label: string; value: string }[];
+  placeholder?: string;
+  disable?: boolean;
+  onChange?: (item: { label: string; value: string }) => void;
+};
 
+const mockRenderDropdown = ({
+  data = [],
+  placeholder,
+  disable,
+  onChange,
+}: MockDropdownProps) => (
+  <Pressable
+    accessibilityRole="button"
+    accessibilityLabel={placeholder}
+    disabled={disable}
+    onPress={() => {
+      if (!disable && data.length > 0) {
+        onChange?.(data[0]);
+      }
+    }}
+  >
+    <Text>{placeholder}</Text>
+  </Pressable>
+);
+
+jest.mock("react-native-element-dropdown", () => ({
+  Dropdown: (props: MockDropdownProps) => mockRenderDropdown(props),
+}));
 jest.mock("react-native-safe-area-context", () => ({
   ...jest.requireActual("react-native-safe-area-context"),
   useSafeAreaInsets: () => ({
@@ -95,6 +160,8 @@ beforeEach(() => {
   mockRoomId = "C-102";
   mockAvoidStairs = false;
   mockGuidance.mockReturnValue(guiding);
+  jest.mocked(getBuildings).mockImplementation(() => new Promise(() => {}));
+  jest.mocked(createIssueReport).mockReset();
 });
 
 function renderWithQueryClient(component: React.ReactElement) {
@@ -102,9 +169,11 @@ function renderWithQueryClient(component: React.ReactElement) {
     defaultOptions: {
       queries: {
         retry: false,
+        gcTime: 0,
       },
       mutations: {
         retry: false,
+        gcTime: 0,
       },
     },
   });
@@ -113,7 +182,6 @@ function renderWithQueryClient(component: React.ReactElement) {
     <QueryClientProvider client={queryClient}>{component}</QueryClientProvider>,
   );
 }
-
 describe("Secondary Route & Modal Smoke Tests (#19)", () => {
   test("NavigationScreen renders room directions and returns home on End Route", async () => {
     await render(<NavigationScreen />);
@@ -416,5 +484,103 @@ describe("Secondary Route & Modal Smoke Tests (#19)", () => {
 
     await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
     expect(mockBack).toHaveBeenCalledTimes(1);
+  });
+  test("ReportIssue blocks submission and shows validation errors for invalid inputs", async () => {
+    jest.mocked(getBuildings).mockResolvedValueOnce(mockBuildings);
+    await renderWithQueryClient(<ReportIssue />);
+
+    const buildingDropdown = await screen.findByLabelText("Select a Building");
+    await fireEvent.press(buildingDropdown);
+
+    await fireEvent.changeText(
+      screen.getByPlaceholderText("Describe the issue you encountered..."),
+      "Too short",
+    );
+
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Submit Report" }),
+    );
+
+    expect(screen.getByText("Please select an issue type")).toBeOnTheScreen();
+    expect(
+      screen.getByText("Description must be at least 20 characters"),
+    ).toBeOnTheScreen();
+    expect(createIssueReport).not.toHaveBeenCalled();
+  });
+
+  test("ReportIssue submits valid reports and displays confirmation alert", async () => {
+    jest.mocked(getBuildings).mockResolvedValueOnce(mockBuildings);
+    jest.mocked(createIssueReport).mockResolvedValueOnce({
+      id: "rep-42",
+      category: "Bug",
+      building_id: "C",
+      room_id: null,
+      description: "The elevator near the main entrance is out of service.",
+      created_at: "2026-11-29T12:00:00.000Z",
+    });
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+
+    await renderWithQueryClient(<ReportIssue />);
+
+    const buildingDropdown = await screen.findByLabelText("Select a Building");
+    await fireEvent.press(screen.getByRole("button", { name: "Bug, filter" }));
+    await fireEvent.press(buildingDropdown);
+    await fireEvent.changeText(
+      screen.getByPlaceholderText("Describe the issue you encountered..."),
+      "  The elevator near the main entrance is out of service.  ",
+    );
+
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Submit Report" }),
+    );
+
+    await waitFor(() => {
+      expect(createIssueReport).toHaveBeenCalledWith(
+        {
+          category: "Bug",
+          building_id: "C",
+          room_id: null,
+          description: "The elevator near the main entrance is out of service.",
+        },
+        expect.anything(),
+      );
+    });
+    expect(alertSpy).toHaveBeenCalledWith(
+      "Report Submitted",
+      "Thank you for helping improve BC Maps!",
+      expect.any(Array),
+    );
+    alertSpy.mockRestore();
+  });
+
+  test("ReportIssue surfaces an error message when submission fails", async () => {
+    jest.mocked(getBuildings).mockResolvedValueOnce(mockBuildings);
+    jest
+      .mocked(createIssueReport)
+      .mockRejectedValueOnce(new Error("Failed to submit issue report"));
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+
+    await renderWithQueryClient(<ReportIssue />);
+
+    const buildingDropdown = await screen.findByLabelText("Select a Building");
+    await fireEvent.press(screen.getByRole("button", { name: "Bug, filter" }));
+    await fireEvent.press(buildingDropdown);
+    await fireEvent.changeText(
+      screen.getByPlaceholderText("Describe the issue you encountered..."),
+      "The room signage on the second floor lists the wrong number.",
+    );
+
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Submit Report" }),
+    );
+
+    expect(
+      await screen.findByText("Failed to submit issue report"),
+    ).toBeOnTheScreen();
+    expect(alertSpy).toHaveBeenCalledWith(
+      "Unable to Submit Report",
+      "Failed to submit issue report",
+    );
+    alertSpy.mockRestore();
   });
 });
