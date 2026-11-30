@@ -1,5 +1,9 @@
 import { createIssueReport } from "@/api/reports";
-import { createSavedPlace } from "@/api/savedPlaces";
+import {
+  createSavedPlace,
+  deleteSavedPlace,
+  updateSavedPlace,
+} from "@/api/savedPlaces";
 import { supabase } from "@/lib/supabase";
 
 jest.mock("@/lib/supabase", () => ({
@@ -11,11 +15,17 @@ jest.mock("@/lib/supabase", () => ({
 const mockSingle = jest.fn();
 const mockSelect = jest.fn(() => ({ single: mockSingle }));
 const mockInsert = jest.fn(() => ({ select: mockSelect }));
+const mockUpdateEq = jest.fn(() => ({ select: mockSelect }));
+const mockUpdate = jest.fn(() => ({ eq: mockUpdateEq }));
+const mockDeleteEq = jest.fn();
+const mockDelete = jest.fn(() => ({ eq: mockDeleteEq }));
 
 beforeEach(() => {
   jest.clearAllMocks();
   (supabase.from as jest.Mock).mockReturnValue({
     insert: mockInsert,
+    update: mockUpdate,
+    delete: mockDelete,
   });
 });
 
@@ -148,5 +158,60 @@ describe("Saved Place Submission (createSavedPlace)", () => {
         notes: null,
       }),
     ).rejects.toThrow("Failed to save place: foreign key violation");
+  });
+});
+describe("Saved Place Update & Deletion (updateSavedPlace & deleteSavedPlace)", () => {
+  test("updates a saved place label by id and returns the mapped record", async () => {
+    const mockRow = {
+      id: "sp-10",
+      building_id: "L",
+      room_id: "L-201",
+      label: "Updated Study Spot",
+      location_type: "Study Spot" as const,
+      notes: null,
+      created_at: "2026-11-24T12:05:00.000Z",
+    };
+
+    mockSingle.mockResolvedValueOnce({ data: mockRow, error: null });
+
+    const result = await updateSavedPlace("sp-10", {
+      label: "Updated Study Spot",
+    });
+
+    expect(supabase.from).toHaveBeenCalledWith("saved_places");
+    expect(mockUpdate).toHaveBeenCalledWith({ label: "Updated Study Spot" });
+    expect(mockUpdateEq).toHaveBeenCalledWith("id", "sp-10");
+    expect(result).toEqual(mockRow);
+  });
+
+  test("throws a descriptive error when updating a saved place fails", async () => {
+    mockSingle.mockResolvedValueOnce({
+      data: null,
+      error: { message: "row not found" },
+    });
+
+    await expect(
+      updateSavedPlace("missing-id", { label: "New Label" }),
+    ).rejects.toThrow("Failed to update saved place: row not found");
+  });
+
+  test("deletes a saved place by id", async () => {
+    mockDeleteEq.mockResolvedValueOnce({ error: null });
+
+    await expect(deleteSavedPlace("sp-10")).resolves.toBeUndefined();
+
+    expect(supabase.from).toHaveBeenCalledWith("saved_places");
+    expect(mockDelete).toHaveBeenCalledTimes(1);
+    expect(mockDeleteEq).toHaveBeenCalledWith("id", "sp-10");
+  });
+
+  test("throws a descriptive error when deleting a saved place fails", async () => {
+    mockDeleteEq.mockResolvedValueOnce({
+      error: { message: "delete restricted" },
+    });
+
+    await expect(deleteSavedPlace("sp-10")).rejects.toThrow(
+      "Failed to delete saved place: delete restricted",
+    );
   });
 });
