@@ -12,3 +12,7 @@ alter table public.saved_places
 -- Update reports: add optional room_id foreign key
 alter table public.reports
   add column if not exists room_id text references public.rooms(id) on delete set null;
+
+-- Add optional photo storage path to issue reports
+alter table public.reports
+  add column if not exists photo_path text;

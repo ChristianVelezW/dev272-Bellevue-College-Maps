@@ -45,6 +45,7 @@ create table if not exists public.reports (
   building_id text references public.buildings(id) on delete set null,
   room_id text references public.rooms(id) on delete set null,
   description text not null check (char_length(trim(description)) > 0),
+  photo_path text,
   created_at timestamptz not null default now()
 );
 

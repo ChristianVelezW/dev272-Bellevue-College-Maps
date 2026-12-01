@@ -142,12 +142,19 @@ export type UpdateSavedPlaceInput = {
   label?: string | null;
 };
 
+export type ReportPhoto = {
+  uri: string;
+  mimeType?: string | null;
+  fileName?: string | null;
+};
+
 export type ReportRow = {
   id: string;
   category: ReportCategory;
   building_id: string | null;
   room_id: string | null;
   description: string;
+  photo_path: string | null;
   created_at: string;
 };
 
@@ -157,6 +164,7 @@ export type IssueReport = {
   building_id: string | null;
   room_id: string | null;
   description: string;
+  photo_path: string | null;
   created_at: string;
 };
 
@@ -165,4 +173,5 @@ export type CreateIssueReportInput = {
   building_id: string;
   room_id?: string | null;
   description: string;
+  photo?: ReportPhoto | null;
 };
