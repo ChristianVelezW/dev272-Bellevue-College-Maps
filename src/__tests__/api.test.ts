@@ -73,6 +73,7 @@ describe("Issue Report Validation & Submission (createIssueReport)", () => {
       building_id: "D",
       room_id: null,
       description: "The building hours changed on Friday",
+      photo_path: null,
       created_at: "2026-11-24T12:00:00.000Z",
     };
 
