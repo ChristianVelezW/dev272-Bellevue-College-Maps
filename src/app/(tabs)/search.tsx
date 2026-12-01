@@ -2,20 +2,33 @@ import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { useRef, useState } from "react";
 import {
+  FlatList,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Filter } from "../../components/Filter";
 import { LocationRow } from "../../components/LocationRow";
 import { colors } from "../../constants/colors";
 import { useCampus } from "../../context/CampusContext";
-import { Filter } from "../../components/Filter";
+import { CampusBuilding, CampusRoom } from "../../types/campus";
 
 type FilterOption = "All" | "Buildings" | "Rooms" | "Accessible";
+
+type MatchingRoom = CampusRoom & {
+  buildingId: string;
+  buildingCode: string;
+  buildingName: string;
+};
+
+type SearchListItem =
+  | { type: "header"; id: string; title: string }
+  | { type: "room"; id: string; room: MatchingRoom }
+  | { type: "building"; id: string; building: CampusBuilding }
+  | { type: "empty"; id: string; message: string };
 
 const FILTER_OPTIONS: FilterOption[] = [
   "All",
@@ -59,7 +72,7 @@ export default function SearchScreen() {
     return matchesText && matchesAccessible;
   });
 
-  const matchingRooms = buildings.flatMap((building) =>
+  const matchingRooms: MatchingRoom[] = buildings.flatMap((building) =>
     building.rooms
       .filter((room) => {
         const matchesText =
@@ -90,6 +103,153 @@ export default function SearchScreen() {
     activeFilter === "Buildings" ||
     activeFilter === "Accessible";
 
+  const listData: SearchListItem[] = [];
+
+  if (showRooms) {
+    listData.push({
+      type: "header",
+      id: "header-rooms",
+      title: `ROOMS · ${matchingRooms.length} ${matchingRooms.length === 1 ? "RESULT" : "RESULTS"}`,
+    });
+
+    if (matchingRooms.length === 0) {
+      listData.push({
+        type: "empty",
+        id: "empty-rooms",
+        message: "No matching rooms.",
+      });
+    } else {
+      matchingRooms.forEach((room) => {
+        listData.push({
+          type: "room",
+          id: `room-${room.id}`,
+          room,
+        });
+      });
+    }
+  }
+
+  if (showBuildings) {
+    listData.push({
+      type: "header",
+      id: "header-buildings",
+      title: "BUILDINGS",
+    });
+
+    if (matchingBuildings.length === 0) {
+      listData.push({
+        type: "empty",
+        id: "empty-buildings",
+        message: "No matching buildings.",
+      });
+    } else {
+      matchingBuildings.forEach((building) => {
+        listData.push({
+          type: "building",
+          id: `building-${building.id}`,
+          building,
+        });
+      });
+    }
+  }
+
+  const listHeader = (
+    <>
+      <View style={styles.header}>
+        <Text accessibilityRole="header" style={styles.heading}>
+          Search
+        </Text>
+      </View>
+
+      <View style={styles.controls}>
+        <View style={styles.searchField}>
+          <View
+            style={styles.searchIcon}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          >
+            <Image
+              source={require("../../../assets/search/search.svg")}
+              style={styles.searchIconImage}
+            />
+          </View>
+          <TextInput
+            ref={inputRef}
+            style={styles.input}
+            accessibilityLabel="Search building or room"
+            placeholder="Search building or room (e.g. L-201)"
+            placeholderTextColor={colors.secondaryText}
+            selectionColor={colors.brand}
+            value={query}
+            onChangeText={setQuery}
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="search"
+            onSubmitEditing={() => rememberSearch(query)}
+          />
+          {query.length > 0 ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Clear search"
+              hitSlop={13}
+              style={styles.clearButton}
+              onPress={() => {
+                setQuery("");
+                inputRef.current?.focus();
+              }}
+            >
+              <Image
+                source={require("../../../assets/search/close.svg")}
+                style={styles.clearIconImage}
+                accessibilityElementsHidden
+              />
+            </Pressable>
+          ) : null}
+        </View>
+
+        <View style={styles.filterRow}>
+          {FILTER_OPTIONS.map((option) => (
+            <Filter
+              key={option}
+              label={option}
+              isSelected={activeFilter === option}
+              onPress={() => setActiveFilter(option)}
+            />
+          ))}
+        </View>
+      </View>
+    </>
+  );
+
+  const listFooter = (
+    <View style={styles.recentSection}>
+      <Text style={styles.sectionTitle}>RECENT</Text>
+      {recentSearches.length === 0 ? (
+        <Text style={styles.emptyText}>
+          Your recent searches will appear here.
+        </Text>
+      ) : (
+        <View style={styles.filterRow}>
+          {recentSearches.map((term) => (
+            <Pressable
+              key={term}
+              accessibilityRole="button"
+              accessibilityLabel={`Search again for ${term}`}
+              style={styles.filterChip}
+              onPress={() => {
+                setQuery(term);
+                setActiveFilter("All");
+                rememberSearch(term);
+              }}
+            >
+              <Text style={styles.filterText}>{term}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+    </View>
+  );
+
   return (
     <View
       style={[
@@ -101,162 +261,72 @@ export default function SearchScreen() {
         },
       ]}
     >
-      <ScrollView
+      <FlatList
+        data={listData}
+        keyExtractor={(item) => item.id}
+        ListHeaderComponent={listHeader}
+        ListFooterComponent={listFooter}
         contentContainerStyle={styles.container}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         automaticallyAdjustKeyboardInsets
-      >
-        <View style={styles.header}>
-          <Text accessibilityRole="header" style={styles.heading}>
-            Search
-          </Text>
-        </View>
+        renderItem={({ item }) => {
+          switch (item.type) {
+            case "header":
+              return (
+                <Text style={[styles.sectionTitle, styles.listHeaderItem]}>
+                  {item.title}
+                </Text>
+              );
 
-        <View style={styles.content}>
-          <View style={styles.searchField}>
-            <View
-              style={styles.searchIcon}
-              accessibilityElementsHidden
-              importantForAccessibility="no-hide-descendants"
-            >
-              <Image
-                source={require("../../../assets/search/search.svg")}
-                style={styles.searchIconImage}
-              />
-            </View>
-            <TextInput
-              ref={inputRef}
-              style={styles.input}
-              accessibilityLabel="Search building or room"
-              placeholder="Search building or room (e.g. L-201)"
-              placeholderTextColor={colors.secondaryText}
-              selectionColor={colors.brand}
-              value={query}
-              onChangeText={setQuery}
-              autoCapitalize="none"
-              autoCorrect={false}
-              returnKeyType="search"
-              onSubmitEditing={() => rememberSearch(query)}
-            />
-            {query.length > 0 ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Clear search"
-                hitSlop={13}
-                style={styles.clearButton}
-                onPress={() => {
-                  setQuery("");
-                  inputRef.current?.focus();
-                }}
-              >
-                <Image
-                  source={require("../../../assets/search/close.svg")}
-                  style={styles.clearIconImage}
-                  accessibilityElementsHidden
-                />
-              </Pressable>
-            ) : null}
-          </View>
+            case "empty":
+              return (
+                <Text style={[styles.emptyText, styles.listRowItem]}>
+                  {item.message}
+                </Text>
+              );
 
-          <View style={styles.filterRow}>
-            {FILTER_OPTIONS.map((option) => (
-              <Filter
-                key={option}
-                label={option}
-                isSelected={activeFilter === option}
-                onPress={() => setActiveFilter(option)}
-              />
-            ))}
-          </View>
-
-          {showRooms ? (
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle}>
-                ROOMS · {matchingRooms.length}{" "}
-                {matchingRooms.length === 1 ? "RESULT" : "RESULTS"}
-              </Text>
-              {matchingRooms.length === 0 ? (
-                <Text style={styles.emptyText}>No matching rooms.</Text>
-              ) : (
-                <View>
-                  {matchingRooms.map((room) => (
-                    <LocationRow
-                      key={room.id}
-                      title={room.number}
-                      subtitle={`${room.buildingName} · Floor ${room.floor} · ${room.name}`}
-                      variant="building"
-                      badge={room.buildingCode}
-                      accessibilityLabel={`${room.number}, ${room.buildingName}, Floor ${room.floor}, ${room.name}${room.is_accessible ? ", Accessible" : ""}`}
-                      onPress={() => {
-                        rememberSearch(query || room.number);
-                        router.push({
-                          pathname: "/building/[id]",
-                          params: { id: room.buildingId },
-                        });
-                      }}
-                    />
-                  ))}
-                </View>
-              )}
-            </View>
-          ) : null}
-
-          {showBuildings ? (
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle}>BUILDINGS</Text>
-              {matchingBuildings.length === 0 ? (
-                <Text style={styles.emptyText}>No matching buildings.</Text>
-              ) : (
-                <View>
-                  {matchingBuildings.map((building) => (
-                    <LocationRow
-                      key={building.id}
-                      title={building.name}
-                      subtitle={`${building.floors.length} ${building.floors.length === 1 ? "floor" : "floors"} · ${building.hours}`}
-                      variant="building"
-                      badge={building.code}
-                      onPress={() => {
-                        rememberSearch(query || building.name);
-                        router.push({
-                          pathname: "/building/[id]",
-                          params: { id: building.id },
-                        });
-                      }}
-                    />
-                  ))}
-                </View>
-              )}
-            </View>
-          ) : null}
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>RECENT</Text>
-            {recentSearches.length === 0 ? (
-              <Text style={styles.emptyText}>
-                Your recent searches will appear here.
-              </Text>
-            ) : (
-              <View style={styles.filterRow}>
-                {recentSearches.map((term) => (
-                  <Pressable
-                    key={term}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Search again for ${term}`}
-                    style={styles.filterChip}
+            case "room":
+              return (
+                <View style={styles.listRowItem}>
+                  <LocationRow
+                    title={item.room.number}
+                    subtitle={`${item.room.buildingName} · Floor ${item.room.floor} · ${item.room.name}`}
+                    variant="building"
+                    badge={item.room.buildingCode}
+                    accessibilityLabel={`${item.room.number}, ${item.room.buildingName}, Floor ${item.room.floor}, ${item.room.name}${item.room.is_accessible ? ", Accessible" : ""}`}
                     onPress={() => {
-                      setQuery(term);
-                      setActiveFilter("All");
-                      rememberSearch(term);
+                      rememberSearch(query || item.room.number);
+                      router.push({
+                        pathname: "/building/[id]",
+                        params: { id: item.room.buildingId },
+                      });
                     }}
-                  >
-                    <Text style={styles.filterText}>{term}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            )}
-          </View>
-        </View>
-      </ScrollView>
+                  />
+                </View>
+              );
+
+            case "building":
+              return (
+                <View style={styles.listRowItem}>
+                  <LocationRow
+                    title={item.building.name}
+                    subtitle={`${item.building.floors.length} ${item.building.floors.length === 1 ? "floor" : "floors"} · ${item.building.hours}`}
+                    variant="building"
+                    badge={item.building.code}
+                    onPress={() => {
+                      rememberSearch(query || item.building.name);
+                      router.push({
+                        pathname: "/building/[id]",
+                        params: { id: item.building.id },
+                      });
+                    }}
+                  />
+                </View>
+              );
+          }
+        }}
+      />
     </View>
   );
 }
@@ -270,7 +340,11 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
     paddingHorizontal: 20,
   },
-  content: { paddingTop: 4, paddingHorizontal: 20, gap: 14 },
+  controls: {
+    paddingTop: 4,
+    paddingHorizontal: 20,
+    gap: 14,
+  },
   heading: {
     fontSize: 30,
     lineHeight: 40,
@@ -329,7 +403,17 @@ const styles = StyleSheet.create({
     fontWeight: "500",
     color: colors.text,
   },
-  section: {
+  listHeaderItem: {
+    marginTop: 14,
+    marginBottom: 14,
+    paddingHorizontal: 20,
+  },
+  listRowItem: {
+    paddingHorizontal: 20,
+  },
+  recentSection: {
+    marginTop: 14,
+    paddingHorizontal: 20,
     gap: 14,
   },
   sectionTitle: {
