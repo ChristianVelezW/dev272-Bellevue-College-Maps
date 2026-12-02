@@ -1,3 +1,5 @@
+Updated README:
+
 ## Our Team Project – BC Maps
 
 ### About the App
@@ -21,45 +23,95 @@ Our app is made to help students, faculty and visitors find places on the Bellev
 
 | Screen | Route | Purpose |
 | --- | --- | --- |
-| Map | /(tabs)/index | Main screen for campus navigation |
-| Search | /(tabs)/search | Search campus buildings and rooms, apply filters, and open building details |
+| Map | /(tabs)/index | Main campus screen with search access, location filters, and featured buildings. |
+| Search | /(tabs)/search | Search buildings and rooms, filter results, and open building details |
 | Profile | /(tabs)/profile | View saved places, manage navigation preferences, and access issue reporting |
 
 ### Additional Screens
 
 | Screen | Route | Purpose |
 | --- | --- | --- |
-| Building Detail | /building/[id] | Main screen for campus navigation |
-| Navigation | /navigate/[roomId] | Search campus buildings and rooms, apply filters, and open building details |
-| Save Place | /place/new | View saved places, manage navigation preferences, and access issue reporting |
-| Report an Issue | /report | Screen for reporting incorrect map information and other issues |
+| Building Detail | /building/[id] | View building information, floors, and available rooms |
+| Navigation | /navigate/[roomId] | Access directions and navigation guidance for a selected room |
+| Save Place | /place/new | Create and save a custom campus location |
+| Report an Issue | /report | Submit reports about incorrect campus information or other issues |
 
-## Sprint 1 Goal
+## Current App Features
 
-### Sprint 1 Functionality
-The following functionality has been established during Sprint 1:
-
-- Expo Router navigation with tab and stack layouts
 - Search for campus buildings and rooms
 - Filter search results by buildings, rooms, and accessibility
-- View individual building details using dynamic routes
-- Switch between available building floors
-- View rooms listed on each building floor
-- Navigate from a selected room to its directions screen.
-- View sample saved locations on the Profile screen
+- View individual building details and available floors
+- View rooms within each building
+- Navigate from a selected room to its navigation screen
+- Calculate campus routes using campus graph and routing utilities
+- Display navigation guidance with step by step directions
+- Save custom campus locations with building and room information
+- Report campus issues, including incorrect building or room information
 - Change accessibility and stair avoidance preferences
-- Access the Save a Place and Report an Issue screens
-- Reusable UI components that can filter locations
-- Typed campus building and room data with sample entries
-  
-*Note: Some screens currently contain placeholder content and dummy data. That is subject to change for sprint 2.
+- Retrieve and store campus information through Supabase
+- Added pull to refresh
+- Loading, Error, and Retry states with retry button
 
-## Features that are planned and to be implemented during sprint 2
 
-- Interactive campus maps
-- Saving custom locations with validation
-- Submitting issue reports with validation
-- Remote data using Supabase
+## Form Features
+
+### Save a Place
+
+- Select a campus building
+- Optionally select a room
+- Enter a location name
+- Choose a location type
+- Add optional notes
+- Replaced campus data calls in SavePlace with TanStack Queries
+
+### Report an Issue
+
+- Select an issue category
+- Select the building and optionally a room
+- Describe the issue
+- Validate the description length (20–300 characters)
+- Include an optional photo upload to help clarify the issue
+
+### Both Forms
+
+- Validation required fields and character limits before submission
+- Display loading states while data is being submitted
+- Display error messages if a submission fails
+- Send successfully submitted information to Supabase
+- Show a confirmation message when submission succeeds
+
+## Advanced Feature: Campus Navigation and Route Guidance
+
+Our advanced feature that we've developed is campus route guidance. The app uses campus building and path data to calculate routes and provide step by step navigation instructions. The goal is to help users understand how to get from one campus location to another instead of simply showing them where a building is located.
+
+## Features
+
+- Campus graph data for connecting locations
+- Route calculations to determine paths between locations
+- Indoor navigation steps and maneuver instructions
+
+## Backend and Database
+
+BC Maps uses Supabase as its backend for storing relavent data
+
+The database currently includes the following tables:
+
+| Table | Purpose |
+| --- | --- |
+|buildings | Stores campus building information |
+|rooms | Stores room information and connects rooms to buildings |
+|saved_places | Stores locations saved by users |
+|reports | Stores submitted campus issue reports |
+
+Buildings and rooms are available through public read access. Saved places and issue reports use Supabase database operations to retrieve and submit records.
+
+The database schema, security policies, and sample data are maintained in:
+
+`src/app/supabase/schema.sql`
+
+A migration file is also available at:
+
+`src/app/supabase/migration.sql`
 
 ## Getting Started
 
@@ -81,24 +133,48 @@ For our BC Maps app, the variables are reserved for backend and database configu
 ```env
 EXPO_PUBLIC_SUPABASE_URL=https://<your-project-ref>.supabase.co
 EXPO_PUBLIC_SUPABASE_ANON_KEY=<your-publishable-anon-key>
+EXPO_PUBLIC_GOOGLE_MAPS_API_KEY=<your_google_maps_api_key_here>
 ```
 
 The actual values should be provided through the Supabase project settings. Do not commit private keys, passwords, or other secrets to GitHub.
 
-### 3. Set up the Supabase database (`supabase/schema.sql`)
+`EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` stays in the project's `.env` file (alongside the Supabase credentials) and is wired through `app.config.ts` so the custom Android build bakes it into the native manifest.
 
-All table definitions, Row Level Security (RLS) policies, and seed rows are stored in `supabase/schema.sql`:
+### 3. Set up the Supabase database (`src/app/supabase/schema.sql`)
+
+All table definitions, Row Level Security (RLS) policies, and seed rows are stored in `src/app/supabase/schema.sql`:
 
 1. Open your project in the [Supabase Dashboard](https://supabase.com) and go to **SQL Editor → New Query**.
-2. Copy the contents of `supabase/schema.sql` and click **Run**.
+2. Copy the contents of `src/app/supabase/schema.sql` and click **Run**.
 3. Verify in the **Table Editor** that `buildings`, `rooms`, `saved_places`, and `reports` exist and are populated.
 
 
-### 4. Start the application
+### 4. Running the App
 
-```bash
-pnpm start
-```
+- Default (`pnpm start` — Expo Go): Launches in Expo Go (`expo start --go`) with no native build required
+- iOS (Simulators & Physical iPhones): Works out of the box with full Apple Maps tiles—no API key or custom `.apk` needed
+- Android (All Emulators & Physical Android Phones): Runs all navigation, route overlays, and turn-by-turn directions over a blank gray map canvas. (All Android emulators and physical Android phones—even those with the Google Maps app installed—show the gray canvas in Expo Go because Android requires each app to bundle its own Maps API key.)
+- Full Android Map Tiles (`pnpm run start:dev` — Optional): Download and install the prebuilt EAS development `.apk` from the [BC Maps EAS Build](https://expo.dev/accounts/cfvelezbc/projects/bc-Maps/builds/a837e84a-8483-4bd0-9066-8b26e4555f6c) (which bakes `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` from `.env` into the app) onto your Android emulator or physical Android phone once, then run `pnpm run start:dev` (`expo start --dev-client`) to render full Google Maps street and building tiles.
+
+## Testing
+
+We use tests to check that our screens, API functions, and navigation logic work as expected.
+
+Our tests currently cover:
+
+- API functionality
+- Home, Search, Profile, and Building Detail screens
+- Campus graph and route calculations
+- Geographic calculations
+- Indoor navigation steps and maneuvers
+- Navigation guidance
+- Route related functionality
+
+Test files are located in:
+
+`src/__tests__/`
+
+We continue to add and update tests as features are developed and bugs are fixed.
 
 ## Branch and Pull Request Rules
 
@@ -151,3 +227,19 @@ git commit -m "style: improve home screen layout"
 ## Our Development Goal
 
 Our main goal is to build something that is useful to Bellevue College students and visitors. We will focus on making location searches straightforward, keeping the interface easy to understand, and testing the app to make sure it works as expected. As development progresses, we plan to improve the app based on feedback and the issues we discover along the way.
+
+## Upcoming Work – Sprint 4: Finalize and Debug
+Sprint 4 focuses on getting BC Maps ready for its final release. Instead of adding new features, our team will focus on testing, fixing bugs, improving the app, and preparing our final presentation.
+
+### Our main priorities:
+
+- User Acceptance Testing: Test every user story on a real phone and document the results in docs/uat.md. (At least three user stories will also be tested by someone outside our team)
+- Bug Fixes: Track bugs through GitHub Issues and fix them through pull requests (All blocking issues must be resolved)
+- Testing: Add more tests for validators, helper functions, screens, and bugs discovered during development
+- Error Handling: Add error boundaries and improve how the app handles unexpected problems
+- UI Polish: Finalize the app icon, splash screen, colors, and overall design consistency (Remove unnecessary debug logs)
+- Documentation: Complete the README and add a Known Issues section
+- Final Release: Tag the final commit as v1.0.0 on the main branch. No additional changes will be merged after the final tag
+- Presentation Preparation: Create a 60–90 second backup demo video and prepare a draft of our presentation slides
+
+Our goal is to finish Sprint 4 with a tested, polished, and stable version of BC Maps that is ready for the final demonstration.
