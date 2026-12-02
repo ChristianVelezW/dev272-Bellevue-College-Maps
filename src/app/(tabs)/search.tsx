@@ -1,9 +1,11 @@
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   FlatList,
   Pressable,
+  RefreshControl,
   StyleSheet,
   Text,
   TextInput,
@@ -12,8 +14,9 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Filter } from "../../components/Filter";
 import { LocationRow } from "../../components/LocationRow";
+import { PrimaryButton } from "../../components/PrimaryButton";
 import { colors } from "../../constants/colors";
-import { useCampus } from "../../context/CampusContext";
+import { useBuildingsQuery } from "../../hooks/useCampusQueries";
 import { CampusBuilding, CampusRoom } from "../../types/campus";
 
 type FilterOption = "All" | "Buildings" | "Rooms" | "Accessible";
@@ -28,7 +31,12 @@ type SearchListItem =
   | { type: "header"; id: string; title: string }
   | { type: "room"; id: string; room: MatchingRoom }
   | { type: "building"; id: string; building: CampusBuilding }
-  | { type: "empty"; id: string; message: string };
+  | { type: "empty"; id: string; message: string }
+  | {
+      type: "status";
+      id: string;
+      status: "loading" | "error" | "empty-campus" | "no-matches";
+    };
 
 const FILTER_OPTIONS: FilterOption[] = [
   "All",
@@ -40,13 +48,20 @@ const FILTER_OPTIONS: FilterOption[] = [
 export default function SearchScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { buildings } = useCampus();
   const inputRef = useRef<TextInput>(null);
   const [query, setQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<FilterOption>("All");
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
 
-  function rememberSearch(value: string) {
+  const {
+    data: buildings = [],
+    isLoading,
+    isError,
+    refetch,
+    isRefetching,
+  } = useBuildingsQuery();
+
+  const rememberSearch = useCallback((value: string) => {
     const term = value.trim();
     if (!term) return;
     setRecentSearches((previous) =>
@@ -55,43 +70,51 @@ export default function SearchScreen() {
         ...previous.filter((item) => item.toLowerCase() !== term.toLowerCase()),
       ].slice(0, 5),
     );
-  }
+  }, []);
 
   const normalizedQuery = query.trim().toLowerCase();
 
-  const matchingBuildings = buildings.filter((building) => {
-    const matchesText =
-      normalizedQuery === "" ||
-      building.name.toLowerCase().includes(normalizedQuery) ||
-      building.code.toLowerCase().includes(normalizedQuery);
-
-    const matchesAccessible =
-      activeFilter !== "Accessible" ||
-      building.tags.some((tag) => tag.toLowerCase().includes("accessible"));
-
-    return matchesText && matchesAccessible;
-  });
-
-  const matchingRooms: MatchingRoom[] = buildings.flatMap((building) =>
-    building.rooms
-      .filter((room) => {
+  const matchingBuildings = useMemo(
+    () =>
+      buildings.filter((building) => {
         const matchesText =
           normalizedQuery === "" ||
-          room.number.toLowerCase().includes(normalizedQuery) ||
-          room.name.toLowerCase().includes(normalizedQuery) ||
-          building.name.toLowerCase().includes(normalizedQuery);
+          building.name.toLowerCase().includes(normalizedQuery) ||
+          building.code.toLowerCase().includes(normalizedQuery);
 
         const matchesAccessible =
-          activeFilter !== "Accessible" || room.is_accessible;
+          activeFilter !== "Accessible" ||
+          building.tags.some((tag) => tag.toLowerCase().includes("accessible"));
 
         return matchesText && matchesAccessible;
-      })
-      .map((room) => ({
-        ...room,
-        buildingId: building.id,
-        buildingCode: building.code,
-        buildingName: building.name,
-      })),
+      }),
+    [buildings, normalizedQuery, activeFilter],
+  );
+
+  const matchingRooms: MatchingRoom[] = useMemo(
+    () =>
+      buildings.flatMap((building) =>
+        building.rooms
+          .filter((room) => {
+            const matchesText =
+              normalizedQuery === "" ||
+              room.number.toLowerCase().includes(normalizedQuery) ||
+              room.name.toLowerCase().includes(normalizedQuery) ||
+              building.name.toLowerCase().includes(normalizedQuery);
+
+            const matchesAccessible =
+              activeFilter !== "Accessible" || room.is_accessible;
+
+            return matchesText && matchesAccessible;
+          })
+          .map((room) => ({
+            ...room,
+            buildingId: building.id,
+            buildingCode: building.code,
+            buildingName: building.name,
+          })),
+      ),
+    [buildings, normalizedQuery, activeFilter],
   );
 
   const showRooms =
@@ -103,151 +126,193 @@ export default function SearchScreen() {
     activeFilter === "Buildings" ||
     activeFilter === "Accessible";
 
-  const listData: SearchListItem[] = [];
-
-  if (showRooms) {
-    listData.push({
-      type: "header",
-      id: "header-rooms",
-      title: `ROOMS · ${matchingRooms.length} ${matchingRooms.length === 1 ? "RESULT" : "RESULTS"}`,
-    });
-
-    if (matchingRooms.length === 0) {
-      listData.push({
-        type: "empty",
-        id: "empty-rooms",
-        message: "No matching rooms.",
-      });
-    } else {
-      matchingRooms.forEach((room) => {
-        listData.push({
-          type: "room",
-          id: `room-${room.id}`,
-          room,
-        });
-      });
+  const listData: SearchListItem[] = useMemo(() => {
+    if (isLoading && buildings.length === 0) {
+      return [{ type: "status", id: "status-loading", status: "loading" }];
     }
-  }
 
-  if (showBuildings) {
-    listData.push({
-      type: "header",
-      id: "header-buildings",
-      title: "BUILDINGS",
-    });
-
-    if (matchingBuildings.length === 0) {
-      listData.push({
-        type: "empty",
-        id: "empty-buildings",
-        message: "No matching buildings.",
-      });
-    } else {
-      matchingBuildings.forEach((building) => {
-        listData.push({
-          type: "building",
-          id: `building-${building.id}`,
-          building,
-        });
-      });
+    if (isError && buildings.length === 0) {
+      return [{ type: "status", id: "status-error", status: "error" }];
     }
-  }
 
-  const listHeader = (
-    <>
-      <View style={styles.header}>
-        <Text accessibilityRole="header" style={styles.heading}>
-          Search
-        </Text>
-      </View>
+    if (buildings.length === 0) {
+      return [
+        { type: "status", id: "status-empty-campus", status: "empty-campus" },
+      ];
+    }
 
-      <View style={styles.controls}>
-        <View style={styles.searchField}>
-          <View
-            style={styles.searchIcon}
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-          >
-            <Image
-              source={require("../../../assets/search/search.svg")}
-              style={styles.searchIconImage}
-            />
-          </View>
-          <TextInput
-            ref={inputRef}
-            style={styles.input}
-            accessibilityLabel="Search building or room"
-            placeholder="Search building or room (e.g. L-201)"
-            placeholderTextColor={colors.secondaryText}
-            selectionColor={colors.brand}
-            value={query}
-            onChangeText={setQuery}
-            autoCapitalize="none"
-            autoCorrect={false}
-            returnKeyType="search"
-            onSubmitEditing={() => rememberSearch(query)}
-          />
-          {query.length > 0 ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Clear search"
-              hitSlop={13}
-              style={styles.clearButton}
-              onPress={() => {
-                setQuery("");
-                inputRef.current?.focus();
-              }}
+    const noMatches =
+      (!showRooms || matchingRooms.length === 0) &&
+      (!showBuildings || matchingBuildings.length === 0);
+
+    if (noMatches) {
+      return [
+        { type: "status", id: "status-no-matches", status: "no-matches" },
+      ];
+    }
+
+    const items: SearchListItem[] = [];
+
+    if (showRooms) {
+      items.push({
+        type: "header",
+        id: "header-rooms",
+        title: `ROOMS · ${matchingRooms.length} ${matchingRooms.length === 1 ? "RESULT" : "RESULTS"}`,
+      });
+
+      if (matchingRooms.length === 0) {
+        items.push({
+          type: "empty",
+          id: "empty-rooms",
+          message: "No matching rooms.",
+        });
+      } else {
+        matchingRooms.forEach((room) => {
+          items.push({
+            type: "room",
+            id: `room-${room.id}`,
+            room,
+          });
+        });
+      }
+    }
+
+    if (showBuildings) {
+      items.push({
+        type: "header",
+        id: "header-buildings",
+        title: "BUILDINGS",
+      });
+
+      if (matchingBuildings.length === 0) {
+        items.push({
+          type: "empty",
+          id: "empty-buildings",
+          message: "No matching buildings.",
+        });
+      } else {
+        matchingBuildings.forEach((building) => {
+          items.push({
+            type: "building",
+            id: `building-${building.id}`,
+            building,
+          });
+        });
+      }
+    }
+
+    return items;
+  }, [
+    isLoading,
+    isError,
+    buildings.length,
+    showRooms,
+    showBuildings,
+    matchingRooms,
+    matchingBuildings,
+  ]);
+
+  const listHeader = useMemo(
+    () => (
+      <>
+        <View style={styles.header}>
+          <Text accessibilityRole="header" style={styles.heading}>
+            Search
+          </Text>
+        </View>
+
+        <View style={styles.controls}>
+          <View style={styles.searchField}>
+            <View
+              style={styles.searchIcon}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
             >
               <Image
-                source={require("../../../assets/search/close.svg")}
-                style={styles.clearIconImage}
-                accessibilityElementsHidden
+                source={require("../../../assets/search/search.svg")}
+                style={styles.searchIconImage}
               />
-            </Pressable>
-          ) : null}
-        </View>
-
-        <View style={styles.filterRow}>
-          {FILTER_OPTIONS.map((option) => (
-            <Filter
-              key={option}
-              label={option}
-              isSelected={activeFilter === option}
-              onPress={() => setActiveFilter(option)}
+            </View>
+            <TextInput
+              ref={inputRef}
+              style={styles.input}
+              accessibilityLabel="Search building or room"
+              placeholder="Search building or room (e.g. L-201)"
+              placeholderTextColor={colors.secondaryText}
+              selectionColor={colors.brand}
+              value={query}
+              onChangeText={setQuery}
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="search"
+              onSubmitEditing={() => rememberSearch(query)}
             />
-          ))}
+            {query.length > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Clear search"
+                hitSlop={13}
+                style={styles.clearButton}
+                onPress={() => {
+                  setQuery("");
+                  inputRef.current?.focus();
+                }}
+              >
+                <Image
+                  source={require("../../../assets/search/close.svg")}
+                  style={styles.clearIconImage}
+                  accessibilityElementsHidden
+                />
+              </Pressable>
+            ) : null}
+          </View>
+
+          <View style={styles.filterRow}>
+            {FILTER_OPTIONS.map((option) => (
+              <Filter
+                key={option}
+                label={option}
+                isSelected={activeFilter === option}
+                onPress={() => setActiveFilter(option)}
+              />
+            ))}
+          </View>
         </View>
-      </View>
-    </>
+      </>
+    ),
+    [query, activeFilter, rememberSearch],
   );
 
-  const listFooter = (
-    <View style={styles.recentSection}>
-      <Text style={styles.sectionTitle}>RECENT</Text>
-      {recentSearches.length === 0 ? (
-        <Text style={styles.emptyText}>
-          Your recent searches will appear here.
-        </Text>
-      ) : (
-        <View style={styles.filterRow}>
-          {recentSearches.map((term) => (
-            <Pressable
-              key={term}
-              accessibilityRole="button"
-              accessibilityLabel={`Search again for ${term}`}
-              style={styles.filterChip}
-              onPress={() => {
-                setQuery(term);
-                setActiveFilter("All");
-                rememberSearch(term);
-              }}
-            >
-              <Text style={styles.filterText}>{term}</Text>
-            </Pressable>
-          ))}
-        </View>
-      )}
-    </View>
+  const listFooter = useMemo(
+    () => (
+      <View style={styles.recentSection}>
+        <Text style={styles.sectionTitle}>RECENT</Text>
+        {recentSearches.length === 0 ? (
+          <Text style={styles.emptyText}>
+            Your recent searches will appear here.
+          </Text>
+        ) : (
+          <View style={styles.filterRow}>
+            {recentSearches.map((term) => (
+              <Pressable
+                key={term}
+                accessibilityRole="button"
+                accessibilityLabel={`Search again for ${term}`}
+                style={styles.filterChip}
+                onPress={() => {
+                  setQuery(term);
+                  setActiveFilter("All");
+                  rememberSearch(term);
+                }}
+              >
+                <Text style={styles.filterText}>{term}</Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
+      </View>
+    ),
+    [recentSearches, rememberSearch],
   );
 
   return (
@@ -262,6 +327,7 @@ export default function SearchScreen() {
       ]}
     >
       <FlatList
+        testID="search-results-list"
         data={listData}
         keyExtractor={(item) => item.id}
         ListHeaderComponent={listHeader}
@@ -270,8 +336,78 @@ export default function SearchScreen() {
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         automaticallyAdjustKeyboardInsets
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefetching && !isLoading}
+            onRefresh={() => refetch()}
+            tintColor={colors.brand}
+            colors={[colors.brand]}
+          />
+        }
         renderItem={({ item }) => {
           switch (item.type) {
+            case "status":
+              if (item.status === "loading") {
+                return (
+                  <View style={[styles.stateBox, styles.listRowItem]}>
+                    <ActivityIndicator size="large" color={colors.brand} />
+                    <Text style={styles.emptyText}>
+                      Loading buildings and rooms...
+                    </Text>
+                  </View>
+                );
+              }
+              if (item.status === "error") {
+                return (
+                  <View style={[styles.stateBox, styles.listRowItem]}>
+                    <Text style={styles.stateTitle}>
+                      Unable to load campus data
+                    </Text>
+                    <Text style={styles.emptyText}>
+                      Check your connection and try again.
+                    </Text>
+                    <PrimaryButton
+                      label="Retry"
+                      accessibilityLabel="Retry loading buildings and rooms"
+                      iconName="refresh"
+                      onPress={() => refetch()}
+                      style={styles.stateButton}
+                    />
+                  </View>
+                );
+              }
+              if (item.status === "empty-campus") {
+                return (
+                  <View style={[styles.stateBox, styles.listRowItem]}>
+                    <Text style={styles.stateTitle}>
+                      No campus locations available
+                    </Text>
+                    <Text style={styles.emptyText}>
+                      Pull down to refresh and check for updates.
+                    </Text>
+                  </View>
+                );
+              }
+              return (
+                <View style={[styles.stateBox, styles.listRowItem]}>
+                  <Text style={styles.stateTitle}>No matching results</Text>
+                  <Text style={styles.emptyText}>
+                    No buildings or rooms match your current search or filter.
+                  </Text>
+                  {normalizedQuery.length > 0 || activeFilter !== "All" ? (
+                    <PrimaryButton
+                      label="Clear Search & Filters"
+                      variant="secondary"
+                      onPress={() => {
+                        setQuery("");
+                        setActiveFilter("All");
+                      }}
+                      style={styles.stateButton}
+                    />
+                  ) : null}
+                </View>
+              );
+
             case "header":
               return (
                 <Text style={[styles.sectionTitle, styles.listHeaderItem]}>
@@ -427,5 +563,25 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
     color: colors.secondaryText,
+  },
+  stateBox: {
+    marginTop: 16,
+    marginHorizontal: 20,
+    paddingVertical: 28,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    backgroundColor: colors.surface,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+  },
+  stateTitle: {
+    fontSize: 16,
+    fontWeight: "600",
+    color: colors.text,
+    textAlign: "center",
+  },
+  stateButton: {
+    marginTop: 4,
   },
 });

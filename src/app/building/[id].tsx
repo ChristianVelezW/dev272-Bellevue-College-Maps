@@ -1,13 +1,21 @@
+import { PrimaryButton } from "@/components/PrimaryButton";
 import { Image } from "expo-image";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LocationRow } from "../../components/LocationRow";
 import { colors } from "../../constants/colors";
-import { useCampus } from "../../context/CampusContext";
+import { useBuildingQuery } from "../../hooks/useCampusQueries";
 import { CampusBuilding } from "../../types/campus";
-import { PrimaryButton } from "@/components/PrimaryButton";
 
 function Placeholder({
   label,
@@ -44,8 +52,15 @@ export default function BuildingDetailScreen() {
   }>();
   const router = useRouter();
   const buildingId = Array.isArray(id) ? id[0] : id;
-  const { getBuildingById } = useCampus();
-  const building = buildingId ? getBuildingById(buildingId) : undefined;
+
+  const {
+    data: building,
+    isLoading,
+    isError,
+    refetch,
+    isRefetching,
+  } = useBuildingQuery(buildingId);
+
   const goBack = () => {
     if (router.canGoBack()) {
       router.back();
@@ -88,11 +103,40 @@ export default function BuildingDetailScreen() {
           ),
         }}
       />
-      {building ? (
+      {isLoading && !building ? (
+        <View style={styles.fallbackContainer}>
+          <ActivityIndicator size="large" color={colors.brand} />
+          <Text style={[styles.subtitle, styles.fallbackText]}>
+            Loading building details...
+          </Text>
+        </View>
+      ) : isError && !building ? (
+        <View style={styles.fallbackContainer}>
+          <View style={styles.letterBadge}>
+            <Text style={styles.letter}>!</Text>
+          </View>
+          <Text style={styles.title}>Could not load building</Text>
+          <Text style={[styles.subtitle, styles.fallbackText]}>
+            We couldn’t load this campus building. Check your connection and try
+            again.
+          </Text>
+          <PrimaryButton
+            label="Retry"
+            accessibilityLabel="Retry loading building details"
+            iconName="refresh"
+            onPress={() => refetch()}
+            style={styles.fallbackButton}
+          />
+        </View>
+      ) : building ? (
         <BuildingContent
           key={`${building.id}-${floor}`}
           building={building}
           initialFloor={Number(Array.isArray(floor) ? floor[0] : floor) || 1}
+          isRefreshing={isRefetching && !isLoading}
+          onRefresh={() => {
+            void refetch();
+          }}
         />
       ) : (
         <View style={styles.fallbackContainer}>
@@ -118,9 +162,13 @@ export default function BuildingDetailScreen() {
 function BuildingContent({
   building,
   initialFloor,
+  isRefreshing,
+  onRefresh,
 }: {
   building: CampusBuilding;
   initialFloor?: number;
+  isRefreshing: boolean;
+  onRefresh: () => void;
 }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -142,8 +190,17 @@ function BuildingContent({
   return (
     <>
       <ScrollView
+        testID="building-detail-scroll"
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={onRefresh}
+            tintColor={colors.brand}
+            colors={[colors.brand]}
+          />
+        }
       >
         <Placeholder label="Building photo" photo />
         <View
@@ -376,22 +433,6 @@ const styles = StyleSheet.create({
     borderTopColor: colors.tintBorder,
     paddingTop: 16,
     paddingHorizontal: 20,
-  },
-  primaryButton: {
-    minHeight: 52,
-    borderRadius: 26,
-    backgroundColor: colors.brand,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  primaryButtonText: {
-    color: colors.white,
-    fontSize: 17,
-    lineHeight: 24,
-    fontWeight: "600",
-    textAlign: "center",
   },
   pressed: { opacity: 0.7 },
   backButton: {

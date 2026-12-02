@@ -37,6 +37,7 @@
     "react-native-worklets": "0.10.1"
   },
   "devDependencies": {
+    "@tanstack/eslint-plugin-query": "^5.108.4",
     "@testing-library/react-native": "^14.1.0",
     "@types/jest": "29.5.14",
     "@types/react": "~19.2.2",
@@ -67,7 +68,7 @@
     "prepare": "husky"
   },
   "private": true,
-  "packageManager": "pnpm@12.21.0",
+  "packageManager": "pnpm@12.23.0",
   "jest": {
     "preset": "jest-expo",
     "setupFiles": [

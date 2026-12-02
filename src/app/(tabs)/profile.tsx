@@ -1,7 +1,10 @@
+import { PrimaryButton } from "@/components/PrimaryButton";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useRouter } from "expo-router";
 import {
+  ActivityIndicator,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Switch,
@@ -10,18 +13,37 @@ import {
 } from "react-native";
 import { colors } from "../../constants/colors";
 import { useCampus } from "../../context/CampusContext";
+import {
+  useBuildingsQuery,
+  useSavedPlacesQuery,
+} from "../../hooks/useCampusQueries";
 
 export default function ProfileScreen() {
   const router = useRouter();
 
+  const { accessibleOnly, setAccessibleOnly, avoidStairs, setAvoidStairs } =
+    useCampus();
+
   const {
-    buildings,
-    savedPlaces: savedPlaceRefs,
-    accessibleOnly,
-    setAccessibleOnly,
-    avoidStairs,
-    setAvoidStairs,
-  } = useCampus();
+    data: buildings = [],
+    isLoading: isBuildingsLoading,
+    isError: isBuildingsError,
+    refetch: refetchBuildings,
+    isRefetching: isBuildingsRefetching,
+  } = useBuildingsQuery();
+
+  const {
+    data: savedPlaceRefs = [],
+    isLoading: isSavedPlacesLoading,
+    isError: isSavedPlacesError,
+    refetch: refetchSavedPlaces,
+    isRefetching: isSavedPlacesRefetching,
+  } = useSavedPlacesQuery();
+
+  const isLoading = isBuildingsLoading || isSavedPlacesLoading;
+  const isError = isBuildingsError || isSavedPlacesError;
+  const isRefreshing =
+    (isBuildingsRefetching || isSavedPlacesRefetching) && !isLoading;
 
   const savedPlaces = savedPlaceRefs.flatMap((place) => {
     const building = buildings.find((item) => item.id === place.building_id);
@@ -42,46 +64,96 @@ export default function ProfileScreen() {
       },
     ];
   });
+
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView
+      testID="profile-scroll"
+      contentContainerStyle={styles.container}
+      refreshControl={
+        <RefreshControl
+          refreshing={isRefreshing}
+          onRefresh={() => {
+            void Promise.all([refetchBuildings(), refetchSavedPlaces()]);
+          }}
+          tintColor={colors.brand}
+          colors={[colors.brand]}
+        />
+      }
+    >
       <Text style={styles.header}>Profile</Text>
       {/* Saved Places */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>SAVED PLACES</Text>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.savedPlacesContainer}
-        >
-          {savedPlaces.map((place) => (
-            <Pressable
-              key={place.id}
-              style={styles.placeCard}
-              onPress={() =>
-                router.push({
-                  pathname: "/building/[id]",
-                  params: { id: place.buildingId, floor: String(place.floor) },
-                })
-              }
+        {isLoading ? (
+          <View style={styles.stateBox}>
+            <ActivityIndicator size="small" color={colors.brand} />
+            <Text style={styles.stateText}>Loading saved places...</Text>
+          </View>
+        ) : isError ? (
+          <View style={styles.stateBox}>
+            <Text style={styles.stateText}>
+              Could not load your saved places. Check your connection and try
+              again.
+            </Text>
+            <PrimaryButton
+              label="Retry"
+              accessibilityLabel="Retry loading saved places"
+              iconName="refresh"
+              onPress={() => {
+                void refetchBuildings();
+                void refetchSavedPlaces();
+              }}
+            />
+          </View>
+        ) : (
+          <>
+            {savedPlaces.length === 0 ? (
+              <Text style={styles.emptyText}>
+                No saved places yet. Tap Add Place to bookmark a building or
+                room.
+              </Text>
+            ) : null}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.savedPlacesContainer}
             >
-              <View style={styles.buildingLetterContainer}>
-                <Text style={styles.buildingLetter}>{place.buildingCode}</Text>
-              </View>
-              <Text style={styles.placeName}>{place.locationName}</Text>
-              <Text style={styles.roomNumber}>{place.roomNumber}</Text>
-            </Pressable>
-          ))}
-          {/* Add a Place */}
-          <Pressable
-            style={styles.addPlaceCard}
-            onPress={() => router.push("/place/new")}
-          >
-            <View style={styles.addIconContainer}>
-              <Ionicons name="add" size={28} color={colors.brand} />
-            </View>
-            <Text style={styles.addPlaceText}>Add Place</Text>
-          </Pressable>
-        </ScrollView>
+              {savedPlaces.map((place) => (
+                <Pressable
+                  key={place.id}
+                  style={styles.placeCard}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/building/[id]",
+                      params: {
+                        id: place.buildingId,
+                        floor: String(place.floor),
+                      },
+                    })
+                  }
+                >
+                  <View style={styles.buildingLetterContainer}>
+                    <Text style={styles.buildingLetter}>
+                      {place.buildingCode}
+                    </Text>
+                  </View>
+                  <Text style={styles.placeName}>{place.locationName}</Text>
+                  <Text style={styles.roomNumber}>{place.roomNumber}</Text>
+                </Pressable>
+              ))}
+              {/* Add a Place */}
+              <Pressable
+                style={styles.addPlaceCard}
+                onPress={() => router.push("/place/new")}
+              >
+                <View style={styles.addIconContainer}>
+                  <Ionicons name="add" size={28} color={colors.brand} />
+                </View>
+                <Text style={styles.addPlaceText}>Add Place</Text>
+              </Pressable>
+            </ScrollView>
+          </>
+        )}
       </View>
       {/* Navigation Settings */}
       <View style={styles.section}>
@@ -109,7 +181,7 @@ export default function ProfileScreen() {
           />
         </View>
       </View>
-      {/* Navigation Settings */}
+      {/* App Settings */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>APP</Text>
         <Pressable
@@ -126,6 +198,7 @@ export default function ProfileScreen() {
 
 const styles = StyleSheet.create({
   container: {
+    flexGrow: 1,
     padding: 20,
     paddingTop: 60,
     gap: 28,
@@ -143,6 +216,23 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: "700",
     color: colors.brand,
+  },
+  stateBox: {
+    padding: 16,
+    borderRadius: 12,
+    backgroundColor: colors.surface,
+    alignItems: "center",
+    gap: 10,
+  },
+  stateText: {
+    fontSize: 14,
+    color: colors.secondaryText,
+    textAlign: "center",
+  },
+  emptyText: {
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.secondaryText,
   },
   savedPlacesContainer: {
     flexDirection: "row",

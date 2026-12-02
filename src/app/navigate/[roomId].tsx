@@ -1,3 +1,21 @@
+import { PrimaryButton } from "@/components/PrimaryButton";
+import { colors } from "@/constants/colors";
+import { useCampus } from "@/context/CampusContext";
+import {
+  campusGraph,
+  campusWalkways,
+  mainCampusEntranceBuildingId,
+} from "@/data/campusGraph";
+import { useBuildingsQuery } from "@/hooks/useCampusQueries";
+import { useGuidance } from "@/hooks/useGuidance";
+import { useGuidanceCamera } from "@/hooks/useGuidanceCamera";
+import type {
+  CampusBuilding,
+  CampusRoom,
+  Maneuver,
+  Route,
+} from "@/types/campus";
+import { buildIndoorSteps } from "@/utils/indoorSteps";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { type ComponentProps, useRef, useState } from "react";
@@ -13,23 +31,6 @@ import {
 } from "react-native";
 import MapView, { Marker, Polyline } from "react-native-maps";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { PrimaryButton } from "@/components/PrimaryButton";
-import { colors } from "@/constants/colors";
-import { useCampus } from "@/context/CampusContext";
-import {
-  campusGraph,
-  campusWalkways,
-  mainCampusEntranceBuildingId,
-} from "@/data/campusGraph";
-import { useGuidance } from "@/hooks/useGuidance";
-import { useGuidanceCamera } from "@/hooks/useGuidanceCamera";
-import type {
-  CampusBuilding,
-  CampusRoom,
-  Maneuver,
-  Route,
-} from "@/types/campus";
-import { buildIndoorSteps } from "@/utils/indoorSteps";
 
 const maneuverIcons = {
   start: "arrow-up",
@@ -70,8 +71,13 @@ function findDestination(
 export default function NavigationScreen() {
   const { roomId } = useLocalSearchParams<{ roomId?: string | string[] }>();
   const router = useRouter();
-  const { buildings, isLoading, error, refreshCampusData, avoidStairs } =
-    useCampus();
+  const { avoidStairs } = useCampus();
+  const {
+    data: buildings = [],
+    isLoading,
+    isError,
+    refetch,
+  } = useBuildingsQuery();
   const destination = findDestination(
     buildings,
     Array.isArray(roomId) ? roomId[0] : roomId,
@@ -103,13 +109,17 @@ export default function NavigationScreen() {
           <Text style={styles.sectionTitle}>
             {isLoading
               ? "Loading room…"
-              : error
+              : isError
                 ? "Couldn’t load campus rooms"
                 : "Room not found"}
           </Text>
           {!isLoading &&
-            (error ? (
-              <PrimaryButton label="Try again" onPress={refreshCampusData} />
+            (isError ? (
+              <PrimaryButton
+                label="Try again"
+                accessibilityLabel="Retry loading campus rooms"
+                onPress={() => refetch()}
+              />
             ) : (
               <PrimaryButton
                 label="Back to Search"

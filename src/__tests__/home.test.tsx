@@ -1,16 +1,12 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
 import { getBuildings } from "@/api/building";
-import { getSavedPlaces } from "@/api/savedPlaces";
 import Index from "@/app/(tabs)/index";
 import { CampusProvider } from "@/context/CampusContext";
 import type { CampusBuilding } from "@/types/campus";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
 
 jest.mock("@/api/building", () => ({
   getBuildings: jest.fn(),
-}));
-
-jest.mock("@/api/savedPlaces", () => ({
-  getSavedPlaces: jest.fn(),
 }));
 
 const mockNavigate = jest.fn();
@@ -40,28 +36,79 @@ const mockBuildings: CampusBuilding[] = [
   },
 ];
 
+let queryClient: QueryClient;
+
+async function renderHome(ui: React.ReactElement) {
+  return await render(
+    <QueryClientProvider client={queryClient}>
+      <CampusProvider>{ui}</CampusProvider>
+    </QueryClientProvider>,
+  );
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
   (getBuildings as jest.Mock).mockResolvedValue(mockBuildings);
-  (getSavedPlaces as jest.Mock).mockResolvedValue([]);
+  queryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+        gcTime: 0,
+      },
+    },
+  });
+});
+
+afterEach(async () => {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  queryClient.clear();
 });
 
 test("map screen shows the campus map placeholder", async () => {
-  await render(
-    <CampusProvider>
-      <Index />
-    </CampusProvider>,
-  );
+  await renderHome(<Index />);
 
   expect(screen.getByText("Campus map coming soon")).toBeOnTheScreen();
+  await screen.findByText("D Building (Library Media Center)");
+});
+
+test("shows loading state while building info is fetching", async () => {
+  (getBuildings as jest.Mock).mockImplementationOnce(
+    () => new Promise(() => {}),
+  );
+  await renderHome(<Index />);
+
+  expect(screen.getByText("Loading building info...")).toBeOnTheScreen();
+});
+
+test("shows error card and retries loading building info", async () => {
+  (getBuildings as jest.Mock)
+    .mockRejectedValueOnce(new Error("Offline"))
+    .mockResolvedValueOnce(mockBuildings);
+
+  await renderHome(<Index />);
+
+  expect(
+    await screen.findByText("Could not load building info"),
+  ).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole("button", { name: "Retry" }));
+
+  expect(
+    await screen.findByText("D Building (Library Media Center)"),
+  ).toBeOnTheScreen();
+});
+
+test("shows empty fallback card when Building D is not in returned buildings", async () => {
+  (getBuildings as jest.Mock).mockResolvedValueOnce([]);
+  await renderHome(<Index />);
+
+  expect(await screen.findByText("Building D unavailable")).toBeOnTheScreen();
 });
 
 test("opens the Search tab when the map search bar is pressed", async () => {
-  await render(
-    <CampusProvider>
-      <Index />
-    </CampusProvider>,
-  );
+  await renderHome(<Index />);
+  await screen.findByText("D Building (Library Media Center)");
 
   await fireEvent.press(
     screen.getByRole("button", { name: "Search building or room" }),
@@ -71,11 +118,7 @@ test("opens the Search tab when the map search bar is pressed", async () => {
 });
 
 test("shows the D Building summary and opens its details", async () => {
-  await render(
-    <CampusProvider>
-      <Index />
-    </CampusProvider>,
-  );
+  await renderHome(<Index />);
 
   expect(
     await screen.findByText("D Building (Library Media Center)"),
@@ -91,11 +134,8 @@ test("shows the D Building summary and opens its details", async () => {
 });
 
 test("starts with Library selected and switches the placeholder filter to Food", async () => {
-  await render(
-    <CampusProvider>
-      <Index />
-    </CampusProvider>,
-  );
+  await renderHome(<Index />);
+  await screen.findByText("D Building (Library Media Center)");
 
   const library = screen.getByRole("button", { name: "Library, filter" });
   const food = screen.getByRole("button", { name: "Food, filter" });

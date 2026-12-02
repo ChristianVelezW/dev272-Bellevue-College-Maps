@@ -9,6 +9,7 @@ export default function RootLayout() {
       new QueryClient({
         defaultOptions: {
           queries: {
+            staleTime: 1000 * 60 * 5, // 5 min
             retry: 1,
           },
         },

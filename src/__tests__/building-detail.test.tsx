@@ -1,16 +1,19 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
-import { getBuildings } from "@/api/building";
-import { getSavedPlaces } from "@/api/savedPlaces";
-import type { CampusBuilding, SavedPlace } from "@/types/campus";
+import { getBuildingById, getBuildings } from "@/api/building";
 import BuildingDetailScreen from "@/app/building/[id]";
 import { CampusProvider } from "@/context/CampusContext";
+import type { CampusBuilding } from "@/types/campus";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react-native";
 
 jest.mock("@/api/building", () => ({
   getBuildings: jest.fn(),
-}));
-
-jest.mock("@/api/savedPlaces", () => ({
-  getSavedPlaces: jest.fn(),
+  getBuildingById: jest.fn(),
 }));
 
 let mockParams: { id?: string | string[] } = { id: "L" };
@@ -128,21 +131,63 @@ const mockBuildings: CampusBuilding[] = [
   },
 ];
 
-const mockSavedPlaces: SavedPlace[] = [];
+function createTestQueryClient() {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+        gcTime: 0,
+      },
+    },
+  });
+}
+
+async function renderDetail(
+  ui: React.ReactElement,
+  queryClient = createTestQueryClient(),
+) {
+  return await render(
+    <QueryClientProvider client={queryClient}>
+      <CampusProvider>{ui}</CampusProvider>
+    </QueryClientProvider>,
+  );
+}
 
 beforeEach(() => {
   mockParams = { id: "L" };
   jest.clearAllMocks();
   (getBuildings as jest.Mock).mockResolvedValue(mockBuildings);
-  (getSavedPlaces as jest.Mock).mockResolvedValue(mockSavedPlaces);
+  (getBuildingById as jest.Mock).mockImplementation(async (id: string) => {
+    const key = id.trim().toLowerCase();
+    return mockBuildings.find((b) => b.id.toLowerCase() === key) ?? null;
+  });
+});
+
+test("shows loading state while fetching building details", async () => {
+  (getBuildingById as jest.Mock).mockImplementationOnce(
+    () => new Promise(() => {}),
+  );
+  await renderDetail(<BuildingDetailScreen />);
+
+  expect(screen.getByText("Loading building details...")).toBeOnTheScreen();
+});
+
+test("shows error fallback and retries loading building details", async () => {
+  (getBuildingById as jest.Mock)
+    .mockRejectedValueOnce(new Error("Network failure"))
+    .mockResolvedValueOnce(mockBuildings[0]);
+
+  await renderDetail(<BuildingDetailScreen />);
+
+  expect(await screen.findByText("Could not load building")).toBeOnTheScreen();
+  const retryButton = screen.getByRole("button", { name: "Retry" });
+  await fireEvent.press(retryButton);
+
+  expect(await screen.findByText("L Building")).toBeOnTheScreen();
 });
 
 test("shows the requested building and changes the plan, rooms, and destination with its floor", async () => {
-  await render(
-    <CampusProvider>
-      <BuildingDetailScreen />
-    </CampusProvider>,
-  );
+  await renderDetail(<BuildingDetailScreen />);
   expect(await screen.findByText("L Building")).toBeOnTheScreen();
   expect(screen.getByText("L-101 · Lecture Hall")).toBeOnTheScreen();
 
@@ -176,7 +221,7 @@ test.each(["missing-building", undefined, ""])(
   "recovers safely from building ID %s",
   async (id) => {
     mockParams = { id };
-    await render(<BuildingDetailScreen />);
+    await renderDetail(<BuildingDetailScreen />);
     expect(await screen.findByText("Building not found")).toBeOnTheScreen();
     expect(screen.queryByRole("tab")).toBeNull();
     await fireEvent.press(
@@ -188,11 +233,7 @@ test.each(["missing-building", undefined, ""])(
 
 test("accepts lowercase and array route parameters without showing another building's rooms", async () => {
   mockParams = { id: ["d"] };
-  await render(
-    <CampusProvider>
-      <BuildingDetailScreen />
-    </CampusProvider>,
-  );
+  await renderDetail(<BuildingDetailScreen />);
   expect(
     await screen.findByText("D Building (Library Media Center)"),
   ).toBeOnTheScreen();
@@ -203,11 +244,7 @@ test("accepts lowercase and array route parameters without showing another build
 
 test("handles an empty floor and updates to a floor with rooms", async () => {
   mockParams = { id: "N" };
-  await render(
-    <CampusProvider>
-      <BuildingDetailScreen />
-    </CampusProvider>,
-  );
+  await renderDetail(<BuildingDetailScreen />);
   expect(
     await screen.findByText("No rooms listed on Floor 1."),
   ).toBeOnTheScreen();
@@ -228,19 +265,38 @@ test("handles an empty floor and updates to a floor with rooms", async () => {
 });
 
 test("resets the selected floor when the building route changes", async () => {
-  const result = await render(
-    <CampusProvider>
-      <BuildingDetailScreen />
-    </CampusProvider>,
-  );
+  const queryClient = createTestQueryClient();
+  const result = await renderDetail(<BuildingDetailScreen />, queryClient);
   await screen.findByText("L Building");
   await fireEvent.press(screen.getByRole("tab", { name: "Floor 3" }));
   mockParams = { id: "D" };
   await result.rerender(
-    <CampusProvider>
-      <BuildingDetailScreen />
-    </CampusProvider>,
+    <QueryClientProvider client={queryClient}>
+      <CampusProvider>
+        <BuildingDetailScreen />
+      </CampusProvider>
+    </QueryClientProvider>,
   );
-  expect(screen.getByRole("tab", { name: "Floor 1" })).toBeSelected();
+  expect(await screen.findByRole("tab", { name: "Floor 1" })).toBeSelected();
   expect(screen.getByText("D-101 · Main Library Desk")).toBeOnTheScreen();
+});
+
+test("supports pull-to-refresh on building details", async () => {
+  const queryClient = createTestQueryClient();
+  await renderDetail(<BuildingDetailScreen />, queryClient);
+  await screen.findByText("L Building");
+
+  (getBuildingById as jest.Mock).mockClear();
+
+  const scrollView = screen.getByTestId("building-detail-scroll");
+  const refreshControl = scrollView.props.refreshControl;
+  expect(refreshControl).toBeDefined();
+
+  await act(async () => {
+    await refreshControl.props.onRefresh();
+  });
+
+  await waitFor(() => {
+    expect(getBuildingById).toHaveBeenCalledTimes(1);
+  });
 });

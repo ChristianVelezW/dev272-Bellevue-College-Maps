@@ -2,7 +2,6 @@ import { getBuildings } from "@/api/building";
 import { createSavedPlace } from "@/api/savedPlaces";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { colors } from "@/constants/colors";
-import { useCampus } from "@/context/CampusContext";
 import { LocationType } from "@/types/campus";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
@@ -37,7 +36,6 @@ const initialErrors = {
 
 export default function SavePlace() {
   const queryClient = useQueryClient();
-  const { refreshCampusData } = useCampus();
   const [buildingId, setBuildingId] = useState("");
   const [roomId, setRoomId] = useState("");
   const [locationName, setLocationName] = useState("");
@@ -65,10 +63,10 @@ export default function SavePlace() {
     mutationFn: createSavedPlace,
 
     onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: ["savedPlaces"],
-      });
-      await refreshCampusData();
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["savedPlaces"] }),
+        queryClient.invalidateQueries({ queryKey: ["buildings"] }),
+      ]);
       Alert.alert(
         "Place Saved!",
         "Your location has been saved successfully!",
