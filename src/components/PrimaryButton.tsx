@@ -16,6 +16,7 @@ type PrimaryButtonProps = {
   variant?: "primary" | "secondary" | "danger";
   isLoading?: boolean;
   disabled?: boolean;
+  accessibilityLabel?: string;
   style?: ViewStyle; // for style overrides
 };
 

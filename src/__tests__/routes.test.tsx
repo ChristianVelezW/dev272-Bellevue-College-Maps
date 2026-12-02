@@ -1,3 +1,12 @@
+import { getBuildings } from "@/api/building";
+import { createIssueReport } from "@/api/reports";
+import { colors } from "@/constants/colors";
+import { campusGraph, campusWalkways } from "@/data/campusGraph";
+import { useGuidance } from "@/hooks/useGuidance";
+import type { CampusBuilding } from "@/types/campus";
+import { buildManeuvers } from "@/utils/maneuvers";
+import { getRouteProgress } from "@/utils/progress";
+import { shortestRoute } from "@/utils/routing";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   fireEvent,
@@ -6,13 +15,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react-native";
-import { Linking } from "react-native";
-import { campusGraph, campusWalkways } from "@/data/campusGraph";
-import { colors } from "@/constants/colors";
-import { useGuidance } from "@/hooks/useGuidance";
-import { buildManeuvers } from "@/utils/maneuvers";
-import { getRouteProgress } from "@/utils/progress";
-import { shortestRoute } from "@/utils/routing";
+import { Alert, Linking, Pressable, Text } from "react-native";
 import NavigationScreen from "../app/navigate/[roomId]";
 import SavePlace from "../app/place/new";
 import ReportIssue from "../app/report";
@@ -21,32 +24,73 @@ const mockReplace = jest.fn();
 const mockBack = jest.fn();
 let mockRoomId: string | string[] = "C-102";
 let mockAvoidStairs = false;
-const mockBuildings = [
+
+const mockBuildings: CampusBuilding[] = [
   {
     id: "C",
     code: "C",
     name: "Student Union",
-    rooms: [{ id: "room-key", number: "C-102", floor: 1, is_accessible: true }],
+    category: "Dining",
+    hours: "Open until 7:00 PM",
+    walk_time: "3 min walk",
+    floors: [1, 2],
+    tags: ["Accessible entry"],
+    rooms: [
+      {
+        id: "room-key",
+        building_id: "C",
+        number: "C-102",
+        name: "Main Dining Commons",
+        floor: 1,
+        type: "Study",
+        is_accessible: true,
+      },
+    ],
   },
   {
     id: "D",
     code: "D",
     name: "D Building",
-    rooms: [{ id: "D-204", number: "D-204", floor: 2, is_accessible: true }],
+    category: "Library",
+    hours: "Open until 8:00 PM",
+    walk_time: "2 min walk",
+    floors: [1, 2],
+    tags: ["Accessible entry"],
+    rooms: [
+      {
+        id: "D-204",
+        building_id: "D",
+        number: "D-204",
+        name: "Media Lab",
+        floor: 2,
+        type: "Computer Lab",
+        is_accessible: true,
+      },
+    ],
   },
 ];
+
 jest.mock("@/context/CampusContext", () => ({
   useCampus: () => ({
-    buildings: mockBuildings,
     avoidStairs: mockAvoidStairs,
-    isLoading: false,
   }),
 }));
+
 jest.mock("@/hooks/useGuidance", () => ({ useGuidance: jest.fn() }));
 const mockGuidance = jest.mocked(useGuidance);
+
 const d = [...campusGraph.nodes.values()].find(
   (node) => node.entrance?.buildingId === "D",
 )!;
+
+jest.mock("@/api/building", () => ({
+  getBuildings: jest.fn(),
+}));
+
+jest.mock("@/api/reports", () => ({
+  createIssueReport: jest.fn(),
+}));
+
 const route = shortestRoute(campusGraph, d.id, "C")!;
 const maneuvers = buildManeuvers(route, "Student Union");
 const midpoint = {
@@ -64,8 +108,35 @@ const guiding: ReturnType<typeof useGuidance> = {
   position: midpoint,
 };
 
+type MockDropdownProps = {
+  data?: { label: string; value: string }[];
+  placeholder?: string;
+  disable?: boolean;
+  onChange?: (item: { label: string; value: string }) => void;
+};
+
+const mockRenderDropdown = ({
+  data = [],
+  placeholder,
+  disable,
+  onChange,
+}: MockDropdownProps) => (
+  <Pressable
+    accessibilityRole="button"
+    accessibilityLabel={placeholder}
+    disabled={disable}
+    onPress={() => {
+      if (!disable && data.length > 0) {
+        onChange?.(data[0]);
+      }
+    }}
+  >
+    <Text>{placeholder}</Text>
+  </Pressable>
+);
+
 jest.mock("react-native-element-dropdown", () => ({
-  Dropdown: () => null,
+  Dropdown: (props: MockDropdownProps) => mockRenderDropdown(props),
 }));
 
 jest.mock("react-native-safe-area-context", () => ({
@@ -95,30 +166,59 @@ beforeEach(() => {
   mockRoomId = "C-102";
   mockAvoidStairs = false;
   mockGuidance.mockReturnValue(guiding);
+  jest.mocked(getBuildings).mockResolvedValue(mockBuildings);
+  jest.mocked(createIssueReport).mockReset();
 });
 
-function renderWithQueryClient(component: React.ReactElement) {
+async function renderWithQueryClient(component: React.ReactElement) {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: {
         retry: false,
+        gcTime: 0,
       },
       mutations: {
         retry: false,
+        gcTime: 0,
       },
     },
   });
 
-  return render(
+  return await render(
     <QueryClientProvider client={queryClient}>{component}</QueryClientProvider>,
   );
 }
 
 describe("Secondary Route & Modal Smoke Tests (#19)", () => {
-  test("NavigationScreen renders room directions and returns home on End Route", async () => {
-    await render(<NavigationScreen />);
+  test("NavigationScreen shows loading state while buildings are loading", async () => {
+    jest
+      .mocked(getBuildings)
+      .mockImplementationOnce(() => new Promise(() => {}));
+    await renderWithQueryClient(<NavigationScreen />);
 
-    expect(screen.getByText("DIRECTIONS")).toBeOnTheScreen();
+    expect(screen.getByText("Loading room…")).toBeOnTheScreen();
+  });
+
+  test("NavigationScreen shows error fallback and retries loading campus rooms", async () => {
+    jest
+      .mocked(getBuildings)
+      .mockRejectedValueOnce(new Error("Failed to load buildings"))
+      .mockResolvedValueOnce(mockBuildings);
+
+    await renderWithQueryClient(<NavigationScreen />);
+
+    expect(
+      await screen.findByText("Couldn’t load campus rooms"),
+    ).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByText("DIRECTIONS")).toBeOnTheScreen();
+  });
+
+  test("NavigationScreen renders room directions and returns home on End Route", async () => {
+    await renderWithQueryClient(<NavigationScreen />);
+
+    expect(await screen.findByText("DIRECTIONS")).toBeOnTheScreen();
     expect(mockGuidance).toHaveBeenCalledWith(
       campusGraph,
       "C",
@@ -160,20 +260,20 @@ describe("Secondary Route & Modal Smoke Tests (#19)", () => {
   test("room IDs and the step-free preference reach guidance", async () => {
     mockRoomId = ["room-key"];
     mockAvoidStairs = true;
-    await render(<NavigationScreen />);
+    await renderWithQueryClient(<NavigationScreen />);
+    expect(await screen.findByText("No stairs")).toBeOnTheScreen();
     expect(mockGuidance).toHaveBeenCalledWith(
       campusGraph,
       "C",
       "Student Union",
       true,
     );
-    expect(screen.getByText("No stairs")).toBeOnTheScreen();
   });
 
   test("a missing room shows the fallback before location is requested", async () => {
     mockRoomId = "unknown";
-    await render(<NavigationScreen />);
-    expect(screen.getByText("Room not found")).toBeOnTheScreen();
+    await renderWithQueryClient(<NavigationScreen />);
+    expect(await screen.findByText("Room not found")).toBeOnTheScreen();
     expect(mockGuidance).not.toHaveBeenCalled();
     await fireEvent.press(
       screen.getByRole("button", { name: "Back to Search" }),
@@ -190,10 +290,12 @@ describe("Secondary Route & Modal Smoke Tests (#19)", () => {
       maneuvers: [],
       progress: null,
     });
-    await render(<NavigationScreen />);
-    expect(screen.getAllByTestId("campus-walkway")).toHaveLength(
-      campusWalkways.length,
-    );
+    await renderWithQueryClient(<NavigationScreen />);
+    await waitFor(() => {
+      expect(screen.getAllByTestId("campus-walkway")).toHaveLength(
+        campusWalkways.length,
+      );
+    });
     expect(screen.getByTestId("destination-entrance").props.coordinate).toEqual(
       route.coordinates[route.coordinates.length - 1],
     );
@@ -218,10 +320,12 @@ describe("Secondary Route & Modal Smoke Tests (#19)", () => {
       status,
       permission: status === "denied" ? "denied" : "granted",
     });
-    await render(<NavigationScreen />);
-    expect(
-      within(screen.getByTestId("turn-card")).getByText(message),
-    ).toBeOnTheScreen();
+    await renderWithQueryClient(<NavigationScreen />);
+    await waitFor(() => {
+      expect(
+        within(screen.getByTestId("turn-card")).getByText(message),
+      ).toBeOnTheScreen();
+    });
     if (status === "denied")
       expect(screen.getByTestId("guidance-map").props.showsUserLocation).toBe(
         false,
@@ -237,8 +341,8 @@ describe("Secondary Route & Modal Smoke Tests (#19)", () => {
       position: null,
     });
     const settings = jest.spyOn(Linking, "openSettings").mockResolvedValue();
-    await render(<NavigationScreen />);
-    const card = within(screen.getByTestId("turn-card"));
+    await renderWithQueryClient(<NavigationScreen />);
+    const card = within(await screen.findByTestId("turn-card"));
     const back = () => screen.getByRole("button", { name: "Back" });
     const next = () => screen.getByRole("button", { name: "Next" });
     expect(card.getByText(/from the D entrance/i)).toBeOnTheScreen();
@@ -275,9 +379,9 @@ describe("Secondary Route & Modal Smoke Tests (#19)", () => {
       progress: null,
       position: null,
     });
-    await render(<NavigationScreen />);
+    await renderWithQueryClient(<NavigationScreen />);
     expect(
-      screen.getByText(/no step-free route from the D entrance/i),
+      await screen.findByText(/no step-free route from the D entrance/i),
     ).toBeOnTheScreen();
     expect(
       screen.getByRole("button", { name: "Open Settings" }),
@@ -295,8 +399,10 @@ describe("Secondary Route & Modal Smoke Tests (#19)", () => {
       position: null,
       progress: null,
     });
-    await render(<NavigationScreen />);
-    expect(screen.getByText("Start at the D entrance.")).toBeOnTheScreen();
+    await renderWithQueryClient(<NavigationScreen />);
+    expect(
+      await screen.findByText("Start at the D entrance."),
+    ).toBeOnTheScreen();
     expect(screen.getByText("INDOOR DIRECTIONS")).toBeOnTheScreen();
     expect(screen.getByText("Take the elevator to floor 2.")).toBeOnTheScreen();
     expect(screen.getByText("Find room D-204.")).toBeOnTheScreen();
@@ -310,8 +416,8 @@ describe("Secondary Route & Modal Smoke Tests (#19)", () => {
 
   test("arriving at the entrance displays the room's indoor directions", async () => {
     mockGuidance.mockReturnValue({ ...guiding, status: "arrived" });
-    await render(<NavigationScreen />);
-    expect(screen.getByText("INDOOR DIRECTIONS")).toBeOnTheScreen();
+    await renderWithQueryClient(<NavigationScreen />);
+    expect(await screen.findByText("INDOOR DIRECTIONS")).toBeOnTheScreen();
     expect(screen.getByText("Enter Student Union.")).toBeOnTheScreen();
     expect(
       screen.getByText("Find room C-102 on this floor."),
@@ -332,9 +438,27 @@ describe("Secondary Route & Modal Smoke Tests (#19)", () => {
         progress: getRouteProgress(route, position, maneuvers),
       });
     }
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: {
+          retry: false,
+          gcTime: 0,
+        },
+        mutations: {
+          retry: false,
+          gcTime: 0,
+        },
+      },
+    });
+    const renderTree = () => (
+      <QueryClientProvider client={queryClient}>
+        <NavigationScreen />
+      </QueryClientProvider>
+    );
+
     fix(start);
-    const { rerender } = await render(<NavigationScreen />);
-    const map = screen.getByTestId("guidance-map");
+    const { rerender } = await render(renderTree());
+    const map = await screen.findByTestId("guidance-map");
     await fireEvent(map, "mapReady");
     await fireEvent(screen.getByTestId("turn-card"), "layout", {
       nativeEvent: { layout: { height: 80 } },
@@ -348,17 +472,17 @@ describe("Secondary Route & Modal Smoke Tests (#19)", () => {
     );
     expect(mockCamera.animateCamera).not.toHaveBeenCalled();
     fix(nearStart);
-    await rerender(<NavigationScreen />);
+    await rerender(renderTree());
     expect(mockCamera.animateCamera).not.toHaveBeenCalled();
     fix(midpoint);
-    await rerender(<NavigationScreen />);
+    await rerender(renderTree());
     expect(mockCamera.animateCamera).toHaveBeenCalledWith(
       { center: midpoint },
       expect.anything(),
     );
     await fireEvent(map, "panDrag");
     fix(route.coordinates[2]);
-    await rerender(<NavigationScreen />);
+    await rerender(renderTree());
     expect(mockCamera.animateCamera).toHaveBeenCalledTimes(1);
     await fireEvent.press(screen.getByRole("button", { name: "Recenter" }));
     expect(mockCamera.animateCamera).toHaveBeenLastCalledWith(
@@ -377,8 +501,8 @@ describe("Secondary Route & Modal Smoke Tests (#19)", () => {
       position: start,
       progress: getRouteProgress(route, start, maneuvers),
     });
-    await render(<NavigationScreen />);
-    const map = screen.getByTestId("guidance-map");
+    await renderWithQueryClient(<NavigationScreen />);
+    const map = await screen.findByTestId("guidance-map");
     await fireEvent(map, "mapReady");
     await fireEvent(screen.getByTestId("turn-card"), "layout", {
       nativeEvent: { layout: { height: 80 } },
@@ -392,6 +516,9 @@ describe("Secondary Route & Modal Smoke Tests (#19)", () => {
   });
 
   test("SavePlace modal renders disabled Save button and dismisses on Cancel", async () => {
+    jest
+      .mocked(getBuildings)
+      .mockImplementationOnce(() => new Promise(() => {}));
     await renderWithQueryClient(<SavePlace />);
 
     expect(screen.getByRole("button", { name: "Save Place" })).toBeDisabled();
@@ -400,6 +527,9 @@ describe("Secondary Route & Modal Smoke Tests (#19)", () => {
   });
 
   test("ReportIssue modal renders category filters, disabled Submit button, and dismisses on Cancel", async () => {
+    jest
+      .mocked(getBuildings)
+      .mockImplementationOnce(() => new Promise(() => {}));
     await renderWithQueryClient(<ReportIssue />);
 
     expect(screen.getByText("Report an Issue")).toBeOnTheScreen();
@@ -416,5 +546,101 @@ describe("Secondary Route & Modal Smoke Tests (#19)", () => {
 
     await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
     expect(mockBack).toHaveBeenCalledTimes(1);
+  });
+
+  test("ReportIssue blocks submission and shows validation errors for invalid inputs", async () => {
+    await renderWithQueryClient(<ReportIssue />);
+
+    const buildingDropdown = await screen.findByLabelText("Select a Building");
+    await fireEvent.press(buildingDropdown);
+
+    await fireEvent.changeText(
+      screen.getByPlaceholderText("Describe the issue you encountered..."),
+      "Too short",
+    );
+
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Submit Report" }),
+    );
+
+    expect(screen.getByText("Please select an issue type")).toBeOnTheScreen();
+    expect(
+      screen.getByText("Description must be at least 20 characters"),
+    ).toBeOnTheScreen();
+    expect(createIssueReport).not.toHaveBeenCalled();
+  });
+
+  test("ReportIssue submits valid reports and displays confirmation alert", async () => {
+    jest.mocked(createIssueReport).mockResolvedValueOnce({
+      id: "rep-42",
+      category: "Bug",
+      building_id: "C",
+      room_id: null,
+      description: "The elevator near the main entrance is out of service.",
+      created_at: "2026-11-29T12:00:00.000Z",
+    });
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+
+    await renderWithQueryClient(<ReportIssue />);
+
+    const buildingDropdown = await screen.findByLabelText("Select a Building");
+    await fireEvent.press(screen.getByRole("button", { name: "Bug, filter" }));
+    await fireEvent.press(buildingDropdown);
+    await fireEvent.changeText(
+      screen.getByPlaceholderText("Describe the issue you encountered..."),
+      "  The elevator near the main entrance is out of service.  ",
+    );
+
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Submit Report" }),
+    );
+
+    await waitFor(() => {
+      expect(createIssueReport).toHaveBeenCalledWith(
+        {
+          category: "Bug",
+          building_id: "C",
+          room_id: null,
+          description: "The elevator near the main entrance is out of service.",
+        },
+        expect.anything(),
+      );
+    });
+    expect(alertSpy).toHaveBeenCalledWith(
+      "Report Submitted",
+      "Thank you for helping improve BC Maps!",
+      expect.any(Array),
+    );
+    alertSpy.mockRestore();
+  });
+
+  test("ReportIssue surfaces an error message when submission fails", async () => {
+    jest
+      .mocked(createIssueReport)
+      .mockRejectedValueOnce(new Error("Failed to submit issue report"));
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+
+    await renderWithQueryClient(<ReportIssue />);
+
+    const buildingDropdown = await screen.findByLabelText("Select a Building");
+    await fireEvent.press(screen.getByRole("button", { name: "Bug, filter" }));
+    await fireEvent.press(buildingDropdown);
+    await fireEvent.changeText(
+      screen.getByPlaceholderText("Describe the issue you encountered..."),
+      "The room signage on the second floor lists the wrong number.",
+    );
+
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Submit Report" }),
+    );
+
+    expect(
+      await screen.findByText("Failed to submit issue report"),
+    ).toBeOnTheScreen();
+    expect(alertSpy).toHaveBeenCalledWith(
+      "Unable to Submit Report",
+      "Failed to submit issue report",
+    );
+    alertSpy.mockRestore();
   });
 });

@@ -1,7 +1,14 @@
 import { getBuildings } from "@/api/building";
 import { getSavedPlaces } from "@/api/savedPlaces";
 import type { CampusBuilding, SavedPlace } from "@/types/campus";
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react-native";
 import ProfileScreen from "../app/(tabs)/profile";
 import { CampusProvider } from "../context/CampusContext";
 
@@ -57,24 +64,84 @@ const mockSavedPlaces: SavedPlace[] = [
   },
 ];
 
+let queryClient: QueryClient;
+
+async function renderProfile(ui: React.ReactElement) {
+  return await render(
+    <QueryClientProvider client={queryClient}>
+      <CampusProvider>{ui}</CampusProvider>
+    </QueryClientProvider>,
+  );
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
   (getBuildings as jest.Mock).mockResolvedValue(mockBuildings);
   (getSavedPlaces as jest.Mock).mockResolvedValue(mockSavedPlaces);
+  queryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+        gcTime: 0,
+      },
+    },
+  });
+});
+
+afterEach(async () => {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  queryClient.clear();
 });
 
 describe("Profile Screen", () => {
   test("displays the profile page and all section headers", async () => {
-    await render(
-      <CampusProvider>
-        <ProfileScreen />
-      </CampusProvider>,
-    );
+    await renderProfile(<ProfileScreen />);
 
-    expect(screen.getByText("Profile")).toBeOnTheScreen();
+    expect(await screen.findByText("Profile")).toBeOnTheScreen();
     expect(screen.getByText("SAVED PLACES")).toBeOnTheScreen();
     expect(screen.getByText("NAVIGATION")).toBeOnTheScreen();
     expect(screen.getByText("APP")).toBeOnTheScreen();
+    await screen.findByText("Quiet Study Room");
+  });
+
+  test("displays loading state while saved places or buildings are loading", async () => {
+    (getBuildings as jest.Mock).mockImplementationOnce(
+      () => new Promise(() => {}),
+    );
+    (getSavedPlaces as jest.Mock).mockImplementationOnce(
+      () => new Promise(() => {}),
+    );
+    await renderProfile(<ProfileScreen />);
+
+    expect(screen.getByText("Loading saved places...")).toBeOnTheScreen();
+  });
+
+  test("displays error state and retries loading saved places", async () => {
+    (getSavedPlaces as jest.Mock)
+      .mockRejectedValueOnce(new Error("Failed to load saved places"))
+      .mockResolvedValueOnce(mockSavedPlaces);
+
+    await renderProfile(<ProfileScreen />);
+
+    expect(
+      await screen.findByText(
+        "Could not load your saved places. Check your connection and try again.",
+      ),
+    ).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Retry" }));
+
+    expect(await screen.findByText("Quiet Study Room")).toBeOnTheScreen();
+  });
+
+  test("displays empty state message when there are no saved places", async () => {
+    (getSavedPlaces as jest.Mock).mockResolvedValueOnce([]);
+    await renderProfile(<ProfileScreen />);
+
+    expect(await screen.findByText(/No saved places yet\./i)).toBeOnTheScreen();
+    expect(screen.getByText("Add Place")).toBeOnTheScreen();
   });
 
   test("displays building-only saved places using their custom name", async () => {
@@ -90,22 +157,14 @@ describe("Profile Screen", () => {
       },
     ]);
 
-    await render(
-      <CampusProvider>
-        <ProfileScreen />
-      </CampusProvider>,
-    );
+    await renderProfile(<ProfileScreen />);
 
     expect(await screen.findByText("My Favourite Building")).toBeOnTheScreen();
     expect(screen.getByText("Building")).toBeOnTheScreen();
   });
 
   test("opens the correct building and floor when a saved place is selected", async () => {
-    await render(
-      <CampusProvider>
-        <ProfileScreen />
-      </CampusProvider>,
-    );
+    await renderProfile(<ProfileScreen />);
 
     await fireEvent.press(await screen.findByText("Quiet Study Room"));
 
@@ -119,32 +178,20 @@ describe("Profile Screen", () => {
   });
 
   test("opens the Add Place screen", async () => {
-    await render(
-      <CampusProvider>
-        <ProfileScreen />
-      </CampusProvider>,
-    );
-    await fireEvent.press(screen.getByText("Add Place"));
+    await renderProfile(<ProfileScreen />);
+    await fireEvent.press(await screen.findByText("Add Place"));
     expect(mockPush).toHaveBeenCalledWith("/place/new");
   });
 
   test("opens the Report an Issue screen", async () => {
-    await render(
-      <CampusProvider>
-        <ProfileScreen />
-      </CampusProvider>,
-    );
-    await fireEvent.press(screen.getByText("Report an Issue"));
+    await renderProfile(<ProfileScreen />);
+    await fireEvent.press(await screen.findByText("Report an Issue"));
     expect(mockPush).toHaveBeenCalledWith("/report");
   });
 
   test("allows users to change navigation settings", async () => {
-    await render(
-      <CampusProvider>
-        <ProfileScreen />
-      </CampusProvider>,
-    );
-    const accessibleSwitch = screen.getByRole("switch", {
+    await renderProfile(<ProfileScreen />);
+    const accessibleSwitch = await screen.findByRole("switch", {
       name: "Accessible Routes Only",
     });
 
@@ -160,5 +207,23 @@ describe("Profile Screen", () => {
 
     await fireEvent(stairsSwitch, "valueChange", true);
     expect(stairsSwitch.props.value).toBe(true);
+  });
+
+  test("refreshes buildings and saved places on pull-to-refresh", async () => {
+    await renderProfile(<ProfileScreen />);
+    await screen.findByText("Quiet Study Room");
+
+    (getBuildings as jest.Mock).mockClear();
+    (getSavedPlaces as jest.Mock).mockClear();
+
+    const scrollView = screen.getByTestId("profile-scroll");
+    await act(async () => {
+      await scrollView.props.refreshControl.props.onRefresh();
+    });
+
+    await waitFor(() => {
+      expect(getBuildings).toHaveBeenCalledTimes(1);
+      expect(getSavedPlaces).toHaveBeenCalledTimes(1);
+    });
   });
 });

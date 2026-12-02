@@ -1,16 +1,18 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
 import { getBuildings } from "@/api/building";
-import { getSavedPlaces } from "@/api/savedPlaces";
-import type { CampusBuilding, SavedPlace } from "@/types/campus";
 import SearchScreen from "@/app/(tabs)/search";
 import { CampusProvider } from "@/context/CampusContext";
+import type { CampusBuilding } from "@/types/campus";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react-native";
 
 jest.mock("@/api/building", () => ({
   getBuildings: jest.fn(),
-}));
-
-jest.mock("@/api/savedPlaces", () => ({
-  getSavedPlaces: jest.fn(),
 }));
 
 const mockPush = jest.fn();
@@ -18,9 +20,11 @@ const mockPush = jest.fn();
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush }),
 }));
+
 jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 47, right: 0, bottom: 34, left: 0 }),
 }));
+
 jest.mock("expo-image", () => ({ Image: "Image" }));
 
 const mockBuildings: CampusBuilding[] = [
@@ -65,20 +69,30 @@ const mockBuildings: CampusBuilding[] = [
   },
 ];
 
-const mockSavedPlaces: SavedPlace[] = [];
+async function renderSearch(ui: React.ReactElement) {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+        gcTime: 0,
+      },
+    },
+  });
+
+  return await render(
+    <QueryClientProvider client={queryClient}>
+      <CampusProvider>{ui}</CampusProvider>
+    </QueryClientProvider>,
+  );
+}
 
 beforeEach(() => {
   jest.clearAllMocks();
   (getBuildings as jest.Mock).mockResolvedValue(mockBuildings);
-  (getSavedPlaces as jest.Mock).mockResolvedValue(mockSavedPlaces);
 });
 
 test("filters as you type and clears the query to restore results", async () => {
-  await render(
-    <CampusProvider>
-      <SearchScreen />
-    </CampusProvider>,
-  );
+  await renderSearch(<SearchScreen />);
   await screen.findByText("L-101");
 
   const input = screen.getByLabelText("Search building or room");
@@ -92,16 +106,11 @@ test("filters as you type and clears the query to restore results", async () => 
   expect(screen.getByText("L-101")).toBeOnTheScreen();
   expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
   await fireEvent.changeText(input, "no-such-room");
-  expect(screen.getByText("No matching rooms.")).toBeOnTheScreen();
-  expect(screen.getByText("No matching buildings.")).toBeOnTheScreen();
+  expect(screen.getByText("No matching results")).toBeOnTheScreen();
 });
 
 test("retains category and accessibility filters and opens a room's building", async () => {
-  await render(
-    <CampusProvider>
-      <SearchScreen />
-    </CampusProvider>,
-  );
+  await renderSearch(<SearchScreen />);
   await screen.findByText("L-201");
 
   await fireEvent.press(
@@ -126,11 +135,7 @@ test("retains category and accessibility filters and opens a room's building", a
 });
 
 test("remembers submitted searches once and recalls them across filters", async () => {
-  await render(
-    <CampusProvider>
-      <SearchScreen />
-    </CampusProvider>,
-  );
+  await renderSearch(<SearchScreen />);
   await screen.findByText("L-201");
 
   const input = screen.getByLabelText("Search building or room");
@@ -153,37 +158,55 @@ test("remembers submitted searches once and recalls them across filters", async 
   expect(screen.getByText("L-201")).toBeOnTheScreen();
 });
 
-test("renders cleanly while campus data is still loading", async () => {
+test("renders loading indicator while campus data is still loading", async () => {
   (getBuildings as jest.Mock).mockImplementationOnce(
     () => new Promise(() => {}),
   );
-  (getSavedPlaces as jest.Mock).mockImplementationOnce(
-    () => new Promise(() => {}),
-  );
 
-  await render(
-    <CampusProvider>
-      <SearchScreen />
-    </CampusProvider>,
-  );
+  await renderSearch(<SearchScreen />);
 
   expect(screen.getByLabelText("Search building or room")).toBeOnTheScreen();
-  expect(screen.getByText("No matching rooms.")).toBeOnTheScreen();
-  expect(screen.getByText("No matching buildings.")).toBeOnTheScreen();
+  expect(screen.getByText("Loading buildings and rooms...")).toBeOnTheScreen();
 });
 
-test("recovers safely when fetching buildings fails", async () => {
-  (getBuildings as jest.Mock).mockRejectedValueOnce(
-    new Error("Network connection failed"),
-  );
-  (getSavedPlaces as jest.Mock).mockResolvedValueOnce([]);
+test("recovers safely with retry when fetching buildings fails", async () => {
+  (getBuildings as jest.Mock)
+    .mockRejectedValueOnce(new Error("Network connection failed"))
+    .mockResolvedValueOnce(mockBuildings);
 
-  await render(
-    <CampusProvider>
-      <SearchScreen />
-    </CampusProvider>,
-  );
+  await renderSearch(<SearchScreen />);
 
-  expect(await screen.findByText("No matching buildings.")).toBeOnTheScreen();
-  expect(screen.getByText("No matching rooms.")).toBeOnTheScreen();
+  expect(
+    await screen.findByText("Unable to load campus data"),
+  ).toBeOnTheScreen();
+
+  await fireEvent.press(screen.getByRole("button", { name: "Retry" }));
+
+  expect(await screen.findByText("L-101")).toBeOnTheScreen();
+});
+
+test("renders empty campus message when no buildings are returned", async () => {
+  (getBuildings as jest.Mock).mockResolvedValueOnce([]);
+
+  await renderSearch(<SearchScreen />);
+
+  expect(
+    await screen.findByText("No campus locations available"),
+  ).toBeOnTheScreen();
+});
+
+test("refreshes buildings and rooms on pull-to-refresh", async () => {
+  await renderSearch(<SearchScreen />);
+  await screen.findByText("L-101");
+
+  (getBuildings as jest.Mock).mockClear();
+
+  const flatList = screen.getByTestId("search-results-list");
+  await act(async () => {
+    await flatList.props.refreshControl.props.onRefresh();
+  });
+
+  await waitFor(() => {
+    expect(getBuildings).toHaveBeenCalledTimes(1);
+  });
 });
