@@ -1,11 +1,19 @@
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { colors } from "../../constants/colors";
-import { useCampus } from "../../context/CampusContext";
 import { Filter } from "../../components/Filter";
+import { PrimaryButton } from "../../components/PrimaryButton";
+import { colors } from "../../constants/colors";
+import { useBuildingsQuery } from "../../hooks/useCampusQueries";
 
 type MapFilter = "Library" | "Food" | "Restrooms" | "Parking";
 
@@ -20,14 +28,24 @@ export default function MapScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [activeFilter, setActiveFilter] = useState<MapFilter>("Library");
-  const { getBuildingById } = useCampus();
-  const building = getBuildingById("D");
+
+  const {
+    data: buildings = [],
+    isLoading,
+    isError,
+    refetch,
+  } = useBuildingsQuery();
+
+  const building = buildings.find(
+    (item) => item.id.toLowerCase() === "d" || item.code.toLowerCase() === "d",
+  );
 
   return (
     <View style={styles.container}>
       <View style={[StyleSheet.absoluteFill, styles.mapLayer]}>
         <Text style={styles.placeholder}>Campus map coming soon</Text>
       </View>
+
       <View style={[styles.topOverlay, { paddingTop: insets.top + 9 }]}>
         <Pressable
           accessibilityRole="button"
@@ -51,6 +69,7 @@ export default function MapScreen() {
             Search building or room
           </Text>
         </Pressable>
+
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -67,7 +86,32 @@ export default function MapScreen() {
           ))}
         </ScrollView>
       </View>
-      {building ? (
+
+      {isLoading ? (
+        <View style={styles.buildingCard}>
+          <View style={styles.cardHandle} />
+          <View style={styles.stateRow}>
+            <ActivityIndicator size="small" color={colors.brand} />
+            <Text style={styles.buildingSubtitle}>
+              Loading building info...
+            </Text>
+          </View>
+        </View>
+      ) : isError ? (
+        <View style={styles.buildingCard}>
+          <View style={styles.cardHandle} />
+          <Text style={styles.buildingName}>Could not load building info</Text>
+          <Text style={styles.buildingSubtitle}>
+            Check your connection and try again.
+          </Text>
+          <PrimaryButton
+            label="Retry"
+            accessibilityLabel="Retry loading building info"
+            iconName="refresh"
+            onPress={() => refetch()}
+          />
+        </View>
+      ) : building ? (
         <View style={styles.buildingCard}>
           <View style={styles.cardHandle} />
           <View style={styles.buildingSummary}>
@@ -101,7 +145,16 @@ export default function MapScreen() {
             <Text style={styles.detailsText}>Details</Text>
           </Pressable>
         </View>
-      ) : null}
+      ) : (
+        <View style={styles.buildingCard}>
+          <View style={styles.cardHandle} />
+          <Text style={styles.buildingName}>Building D unavailable</Text>
+          <Text style={styles.buildingSubtitle}>
+            No building details are listed right now. Search to browse campus
+            locations.
+          </Text>
+        </View>
+      )}
     </View>
   );
 }
@@ -185,6 +238,13 @@ const styles = StyleSheet.create({
     height: 4,
     backgroundColor: colors.tintBorder,
     borderRadius: 2,
+  },
+  stateRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+    paddingVertical: 12,
   },
   buildingSummary: {
     flexDirection: "row",
