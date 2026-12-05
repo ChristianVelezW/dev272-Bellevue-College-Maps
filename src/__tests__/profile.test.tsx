@@ -67,7 +67,7 @@ const mockSavedPlaces: SavedPlace[] = [
 let queryClient: QueryClient;
 
 async function renderProfile(ui: React.ReactElement) {
-  return await render(
+  return render(
     <QueryClientProvider client={queryClient}>
       <CampusProvider>{ui}</CampusProvider>
     </QueryClientProvider>,
@@ -76,6 +76,8 @@ async function renderProfile(ui: React.ReactElement) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  (getBuildings as jest.Mock).mockReset();
+  (getSavedPlaces as jest.Mock).mockReset();
   (getBuildings as jest.Mock).mockResolvedValue(mockBuildings);
   (getSavedPlaces as jest.Mock).mockResolvedValue(mockSavedPlaces);
   queryClient = new QueryClient({
@@ -90,7 +92,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await queryClient.cancelQueries();
   });
   queryClient.clear();
 });
@@ -119,6 +121,9 @@ describe("Profile Screen", () => {
   });
 
   test("displays error state and retries loading saved places", async () => {
+    (getBuildings as jest.Mock)
+      .mockRejectedValueOnce(new Error("Failed to load buildings"))
+      .mockResolvedValueOnce(mockBuildings);
     (getSavedPlaces as jest.Mock)
       .mockRejectedValueOnce(new Error("Failed to load saved places"))
       .mockResolvedValueOnce(mockSavedPlaces);
@@ -224,6 +229,48 @@ describe("Profile Screen", () => {
     await waitFor(() => {
       expect(getBuildings).toHaveBeenCalledTimes(1);
       expect(getSavedPlaces).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  test("keeps cached saved places visible when only buildings refresh fails", async () => {
+    await renderProfile(<ProfileScreen />);
+    expect(await screen.findByText("Quiet Study Room")).toBeOnTheScreen();
+    (getBuildings as jest.Mock).mockRejectedValueOnce(
+      new Error("Network request failed"),
+    );
+
+    const scrollView = screen.getByTestId("profile-scroll");
+    await act(async () => {
+      await scrollView.props.refreshControl.props.onRefresh();
+    });
+    await waitFor(() => {
+      expect(screen.getByText("Quiet Study Room")).toBeOnTheScreen();
+      expect(
+        screen.queryByText(
+          "Could not load your saved places. Check your connection and try again.",
+        ),
+      ).toBeNull();
+    });
+  });
+
+  test("keeps cached saved places visible when only saved places refresh fails", async () => {
+    await renderProfile(<ProfileScreen />);
+    expect(await screen.findByText("Quiet Study Room")).toBeOnTheScreen();
+    (getSavedPlaces as jest.Mock).mockRejectedValueOnce(
+      new Error("Network request failed"),
+    );
+
+    const scrollView = screen.getByTestId("profile-scroll");
+    await act(async () => {
+      await scrollView.props.refreshControl.props.onRefresh();
+    });
+    await waitFor(() => {
+      expect(screen.getByText("Quiet Study Room")).toBeOnTheScreen();
+      expect(
+        screen.queryByText(
+          "Could not load your saved places. Check your connection and try again.",
+        ),
+      ).toBeNull();
     });
   });
 });
