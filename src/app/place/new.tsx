@@ -1,9 +1,9 @@
-import { getBuildings } from "@/api/building";
 import { createSavedPlace } from "@/api/savedPlaces";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { colors } from "@/constants/colors";
+import { campusKeys, useBuildingsQuery } from "@/hooks/useCampusQueries";
 import { LocationType } from "@/types/campus";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useState } from "react";
 import {
@@ -48,10 +48,8 @@ export default function SavePlace() {
     isLoading: buildingsLoading,
     isError: buildingsError,
     refetch: refetchBuildings,
-  } = useQuery({
-    queryKey: ["buildings"],
-    queryFn: getBuildings,
-  });
+    isRefetching: buildingsRefetching,
+  } = useBuildingsQuery();
 
   const selectedBuilding = buildings.find(
     (building) => building.id === buildingId,
@@ -64,8 +62,12 @@ export default function SavePlace() {
 
     onSuccess: async () => {
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["savedPlaces"] }),
-        queryClient.invalidateQueries({ queryKey: ["buildings"] }),
+        queryClient.invalidateQueries({
+          queryKey: campusKeys.savedPlaces,
+        }),
+        queryClient.invalidateQueries({
+          queryKey: campusKeys.buildings,
+        }),
       ]);
       Alert.alert(
         "Place Saved!",
@@ -184,6 +186,8 @@ export default function SavePlace() {
               <PrimaryButton
                 label="Retry"
                 variant="secondary"
+                style={styles.section}
+                isLoading={buildingsRefetching}
                 onPress={() => refetchBuildings()}
               />
             </View>
