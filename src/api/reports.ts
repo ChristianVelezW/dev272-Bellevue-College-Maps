@@ -2,7 +2,6 @@ import { supabase } from "@/lib/supabase";
 import { CreateIssueReportInput, IssueReport, ReportRow } from "@/types/campus";
 import { File as ExpoFile } from "expo-file-system";
 
-// Converts reports table row into object
 export function mapReportRow(row: ReportRow): IssueReport {
   return {
     id: row.id,
@@ -15,7 +14,6 @@ export function mapReportRow(row: ReportRow): IssueReport {
   };
 }
 
-// Fetches all submitted reports, ordered by newest
 export async function getIssueReports(): Promise<IssueReport[]> {
   const { data, error } = await supabase
     .from("reports")
@@ -29,20 +27,27 @@ export async function getIssueReports(): Promise<IssueReport[]> {
   return ((data as ReportRow[] | null) ?? []).map(mapReportRow);
 }
 
-// Uploads an optional photo to Supabase Storage
 async function uploadReportPhoto(
   photo: NonNullable<CreateIssueReportInput["photo"]>,
 ): Promise<string> {
   try {
-    // Read the selected image directly from the device
-    const file = new ExpoFile(photo.uri);
-    const imageData = await file.bytes();
+    let imageData: Blob | Uint8Array;
+    if (photo.file) {
+      imageData = photo.file;
 
-    if (imageData.length === 0) {
-      throw new Error("The selected photo is empty.");
+      if (photo.file.size === 0) {
+        throw new Error("The selected photo is empty.");
+      }
+    } else {
+      const file = new ExpoFile(photo.uri);
+      imageData = await file.bytes();
+
+      if (imageData.length === 0) {
+        throw new Error("The selected photo is empty.");
+      }
     }
 
-    const mimeType = photo.mimeType || "image/jpeg";
+    const mimeType = photo.mimeType || photo.file?.type || "image/jpeg";
 
     const extension =
       mimeType === "image/png"
@@ -59,7 +64,6 @@ async function uploadReportPhoto(
 
     const photoPath = `reports/${fileName}`;
 
-    // Upload the image to Supabase Storage
     const { error } = await supabase.storage
       .from("report-photos")
       .upload(photoPath, imageData, {
@@ -81,8 +85,6 @@ async function uploadReportPhoto(
   }
 }
 
-// Validates the report, uploads its optional photo,
-// and inserts the report into the database.
 export async function createIssueReport(
   input: CreateIssueReportInput,
 ): Promise<IssueReport> {
@@ -100,7 +102,6 @@ export async function createIssueReport(
     throw new Error("Description cannot exceed 300 characters.");
   }
 
-  // Upload the photo first so its path can be saved with the report.
   const photoPath = input.photo ? await uploadReportPhoto(input.photo) : null;
 
   const { data, error } = await supabase
@@ -115,12 +116,7 @@ export async function createIssueReport(
     .select("*")
     .single();
 
-  // Remove the uploaded photo if the report couldn't be created.
   if (error) {
-    if (photoPath) {
-      await supabase.storage.from("report-photos").remove([photoPath]);
-    }
-
     throw new Error(`Failed to submit issue report: ${error.message}`);
   }
 

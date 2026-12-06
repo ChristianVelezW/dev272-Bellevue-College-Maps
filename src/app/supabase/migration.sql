@@ -16,3 +16,39 @@ alter table public.reports
 -- Add optional photo storage path to issue reports
 alter table public.reports
   add column if not exists photo_path text;
+
+-- ==========================================
+-- Report Photo Storage
+-- ==========================================
+
+-- Create a private bucket for report photos
+insert into storage.buckets (
+  id,
+  name,
+  public,
+  allowed_mime_types
+)
+values (
+  'report-photos',
+  'report-photos',
+  false,
+  array['image/jpeg', 'image/png', 'image/webp', 'image/heic']
+)
+on conflict (id) do nothing;
+
+-- Allow anonymous users to upload report photos
+drop policy if exists "Allow public upload report photos"
+  on storage.objects;
+
+create policy "Allow public upload report photos"
+  on storage.objects
+  for insert
+  to anon
+  with check (
+    bucket_id = 'report-photos'
+    and (storage.foldername(name))[1] = 'reports'
+  );
+
+-- Remove unrestricted anonymous deletion
+drop policy if exists "Allow public delete report photos"
+  on storage.objects;

@@ -9,6 +9,9 @@ import { supabase } from "@/lib/supabase";
 jest.mock("@/lib/supabase", () => ({
   supabase: {
     from: jest.fn(),
+    storage: {
+      from: jest.fn(),
+    },
   },
 }));
 
@@ -19,6 +22,8 @@ const mockUpdateEq = jest.fn(() => ({ select: mockSelect }));
 const mockUpdate = jest.fn(() => ({ eq: mockUpdateEq }));
 const mockDeleteEq = jest.fn();
 const mockDelete = jest.fn(() => ({ eq: mockDeleteEq }));
+const mockStorageUpload = jest.fn();
+const mockStorageRemove = jest.fn();
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -27,6 +32,12 @@ beforeEach(() => {
     update: mockUpdate,
     delete: mockDelete,
   });
+  (supabase.storage.from as jest.Mock).mockReturnValue({
+    upload: mockStorageUpload,
+    remove: mockStorageRemove,
+  });
+  mockStorageUpload.mockResolvedValue({ error: null });
+  mockStorageRemove.mockResolvedValue({ error: null });
 });
 
 describe("Issue Report Validation & Submission (createIssueReport)", () => {
@@ -77,7 +88,10 @@ describe("Issue Report Validation & Submission (createIssueReport)", () => {
       created_at: "2026-11-24T12:00:00.000Z",
     };
 
-    mockSingle.mockResolvedValueOnce({ data: mockRow, error: null });
+    mockSingle.mockResolvedValueOnce({
+      data: mockRow,
+      error: null,
+    });
 
     const result = await createIssueReport({
       category: "Wrong Information",
@@ -109,6 +123,124 @@ describe("Issue Report Validation & Submission (createIssueReport)", () => {
       }),
     ).rejects.toThrow("Failed to submit issue report: permission denied");
   });
+
+  test("uploads a browser photo and saves its storage path", async () => {
+    const mockRow = {
+      id: "rep-photo-1",
+      category: "Bug" as const,
+      building_id: "L",
+      room_id: null,
+      description: "The building map pin is showing the wrong location",
+      photo_path: "reports/test-photo.jpg",
+      created_at: "2026-11-24T12:00:00.000Z",
+    };
+    mockSingle.mockResolvedValueOnce({
+      data: mockRow,
+      error: null,
+    });
+
+    const browserFile = new Blob(["test image"], {
+      type: "image/jpeg",
+    });
+
+    const result = await createIssueReport({
+      category: "Bug",
+      building_id: "L",
+      description: "The building map pin is showing the wrong location",
+      photo: {
+        uri: "blob:test-image",
+        mimeType: "image/jpeg",
+        file: browserFile,
+      },
+    });
+
+    expect(supabase.storage.from).toHaveBeenCalledWith("report-photos");
+    expect(mockStorageUpload).toHaveBeenCalledWith(
+      expect.stringMatching(/^reports\//),
+      browserFile,
+      expect.objectContaining({
+        contentType: "image/jpeg",
+        upsert: false,
+      }),
+    );
+    expect(mockInsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        photo_path: expect.stringMatching(/^reports\//),
+      }),
+    );
+    expect(result.photo_path).toBe("reports/test-photo.jpg");
+  });
+
+  test("rejects an empty photo before uploading", async () => {
+    const emptyPhoto = new Blob([], {
+      type: "image/jpeg",
+    });
+    await expect(
+      createIssueReport({
+        category: "Bug",
+        building_id: "L",
+        description: "The building map pin is showing the wrong location",
+        photo: {
+          uri: "blob:empty-image",
+          mimeType: "image/jpeg",
+          file: emptyPhoto,
+        },
+      }),
+    ).rejects.toThrow("The selected photo is empty.");
+
+    expect(mockStorageUpload).not.toHaveBeenCalled();
+    expect(mockInsert).not.toHaveBeenCalled();
+  });
+
+  test("throws an error when photo upload fails", async () => {
+    mockStorageUpload.mockResolvedValueOnce({
+      error: { message: "Storage upload failed" },
+    });
+    const photo = new Blob(["test image"], {
+      type: "image/jpeg",
+    });
+    await expect(
+      createIssueReport({
+        category: "Bug",
+        building_id: "L",
+        description: "The building map pin is showing the wrong location",
+        photo: {
+          uri: "blob:test-image",
+          mimeType: "image/jpeg",
+          file: photo,
+        },
+      }),
+    ).rejects.toThrow("Failed to upload photo: Storage upload failed");
+
+    expect(mockStorageUpload).toHaveBeenCalledTimes(1);
+    expect(mockInsert).not.toHaveBeenCalled();
+  });
+
+  test("throws an error when report insertion fails after photo upload", async () => {
+    mockSingle.mockResolvedValueOnce({
+      data: null,
+      error: { message: "database unavailable" },
+    });
+    const photo = new Blob(["test image"], {
+      type: "image/jpeg",
+    });
+
+    await expect(
+      createIssueReport({
+        category: "Bug",
+        building_id: "L",
+        description: "The building map pin is showing the wrong location",
+        photo: {
+          uri: "blob:test-image",
+          mimeType: "image/jpeg",
+          file: photo,
+        },
+      }),
+    ).rejects.toThrow("Failed to submit issue report: database unavailable");
+
+    expect(mockStorageUpload).toHaveBeenCalledTimes(1);
+    expect(mockInsert).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("Saved Place Submission (createSavedPlace)", () => {
@@ -123,7 +255,10 @@ describe("Saved Place Submission (createSavedPlace)", () => {
       created_at: "2026-11-24T12:05:00.000Z",
     };
 
-    mockSingle.mockResolvedValueOnce({ data: mockRow, error: null });
+    mockSingle.mockResolvedValueOnce({
+      data: mockRow,
+      error: null,
+    });
 
     const result = await createSavedPlace({
       building_id: "L",
@@ -161,6 +296,7 @@ describe("Saved Place Submission (createSavedPlace)", () => {
     ).rejects.toThrow("Failed to save place: foreign key violation");
   });
 });
+
 describe("Saved Place Update & Deletion (updateSavedPlace & deleteSavedPlace)", () => {
   test("updates a saved place label by id and returns the mapped record", async () => {
     const mockRow = {
@@ -173,14 +309,19 @@ describe("Saved Place Update & Deletion (updateSavedPlace & deleteSavedPlace)", 
       created_at: "2026-11-24T12:05:00.000Z",
     };
 
-    mockSingle.mockResolvedValueOnce({ data: mockRow, error: null });
+    mockSingle.mockResolvedValueOnce({
+      data: mockRow,
+      error: null,
+    });
 
     const result = await updateSavedPlace("sp-10", {
       label: "Updated Study Spot",
     });
 
     expect(supabase.from).toHaveBeenCalledWith("saved_places");
-    expect(mockUpdate).toHaveBeenCalledWith({ label: "Updated Study Spot" });
+    expect(mockUpdate).toHaveBeenCalledWith({
+      label: "Updated Study Spot",
+    });
     expect(mockUpdateEq).toHaveBeenCalledWith("id", "sp-10");
     expect(result).toEqual(mockRow);
   });
@@ -192,12 +333,16 @@ describe("Saved Place Update & Deletion (updateSavedPlace & deleteSavedPlace)", 
     });
 
     await expect(
-      updateSavedPlace("missing-id", { label: "New Label" }),
+      updateSavedPlace("missing-id", {
+        label: "New Label",
+      }),
     ).rejects.toThrow("Failed to update saved place: row not found");
   });
 
   test("deletes a saved place by id", async () => {
-    mockDeleteEq.mockResolvedValueOnce({ error: null });
+    mockDeleteEq.mockResolvedValueOnce({
+      error: null,
+    });
 
     await expect(deleteSavedPlace("sp-10")).resolves.toBeUndefined();
 

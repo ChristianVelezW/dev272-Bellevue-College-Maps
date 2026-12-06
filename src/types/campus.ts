@@ -1,5 +1,3 @@
-// Sprint 1 starter types & seed data for Search and Building Detail screens.
-// Safe to expand or connect to a Context/Query layer during data implementation.
 export type BuildingCatergory =
   "Academic" | "Student Services" | "Library" | "Dining";
 
@@ -146,6 +144,7 @@ export type ReportPhoto = {
   uri: string;
   mimeType?: string | null;
   fileName?: string | null;
+  file?: Blob | null;
 };
 
 export type ReportRow = {

@@ -164,6 +164,7 @@ export default function ReportIssue() {
               uri: selectedPhoto.uri,
               mimeType: selectedPhoto.mimeType,
               fileName: selectedPhoto.fileName,
+              file: selectedPhoto.file,
             },
           }
         : {}),
