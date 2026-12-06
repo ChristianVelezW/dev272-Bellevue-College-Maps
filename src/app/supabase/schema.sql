@@ -140,6 +140,44 @@ insert into public.saved_places (building_id, room_id, label, location_type, not
   ('L', 'L-302', 'Quiet Study', 'Study Spot', null)
 on conflict do nothing;
 
+-- ======================
+-- Remaining Campus Data
+-- ======================
+
+insert into public.buildings (id, code, name, category, hours, walk_time, floors, tags) values
+  ('A', 'A', 'A Building', 'Academic', 'Open until 9:00 PM', '3 min walk', '{1,2}', '{"Accessible entry","Elevator","Restrooms"}'),
+  ('B', 'B', 'B Building', 'Academic', 'Open until 9:00 PM', '4 min walk', '{1,2}', '{"Accessible entry","Elevator","Restrooms"}'),
+  ('E', 'E', 'E Building (Carlson Theatre)', 'Academic', 'Open until 9:00 PM', '4 min walk', '{1}', '{"Accessible entry","Restrooms"}'),
+  ('G', 'G', 'G Building (Gymnasium & Fitness Center)', 'Student Services', 'Open until 8:00 PM', '5 min walk', '{1,2}', '{"Accessible entry","Restrooms","Study Spaces"}'),
+  ('K', 'K', 'K Building', 'Student Services', 'Open until 6:00 PM', '5 min walk', '{1}', '{"Accessible entry","Restrooms"}'),
+  ('M', 'M', 'M Building (Bookstore)', 'Student Services', 'Open until 6:00 PM', '3 min walk', '{1}', '{"Accessible entry","Restrooms"}'),
+  ('Q', 'Q', 'Q Building (Early Learning Center)', 'Student Services', 'Open until 6:00 PM', '4 min walk', '{1}', '{"Accessible entry","Restrooms"}'),
+  ('S', 'S', 'S Building', 'Academic', 'Open until 9:00 PM', '4 min walk', '{1,2}', '{"Accessible entry","Elevator","Restrooms"}'),
+  ('T', 'T', 'T Building', 'Academic', 'Open until 9:00 PM', '4 min walk', '{1,2}', '{"Accessible entry","Restrooms"}'),
+  ('U', 'U', 'U Building (Student Success Center)', 'Student Services', 'Open until 7:00 PM', '2 min walk', '{0,1,2,3}', '{"Accessible entry","Elevator","Restrooms","Study Spaces"}')
+on conflict (id) do nothing;
+
+insert into public.rooms (id, building_id, number, name, floor, type, is_accessible) values
+  ('A-101', 'A', 'A-101', 'Institutional Advancement Office', 1, 'Office', true),
+  ('A-201', 'A', 'A-201', 'President''s Office', 2, 'Office', true),
+  ('A-254', 'A', 'A-254', 'Business & Technology Suite', 2, 'Classroom', true),
+  ('B-125', 'B', 'B-125', 'Administrative Services', 1, 'Office', true),
+  ('B-201', 'B', 'B-201', 'Board Room', 2, 'Classroom', true),
+  ('B-233', 'B', 'B-233', 'Information Technology Services', 2, 'Computer Lab', true),
+  ('B-244', 'B', 'B-244', 'Planetarium', 2, 'Classroom', true),
+  ('E-101', 'E', 'E-101', 'Carlson Theatre Main Hall', 1, 'Classroom', true),
+  ('G-111', 'G', 'G-111', 'Fitness Center', 1, 'Study', true),
+  ('K-106', 'K', 'K-106', 'Mailroom', 1, 'Office', true),
+  ('M-101', 'M', 'M-101', 'Campus Bookstore', 1, 'Study', true),
+  ('Q-101', 'Q', 'Q-101', 'Early Learning Center Main Room', 1, 'Classroom', true),
+  ('S-105', 'S', 'S-105', 'Instructional Classroom', 1, 'Classroom', true),
+  ('T-104', 'T', 'T-104', 'Lecture & Lab Room', 1, 'Classroom', true),
+  ('U-101', 'U', 'U-101', 'Academic Advising', 1, 'Office', true),
+  ('U-104', 'U', 'U-104', 'Financial Aid & Enrollment Services', 1, 'Office', true),
+  ('U-120', 'U', 'U-120', 'Welcome Center', 1, 'Office', true),
+  ('U-201', 'U', 'U-201', 'Counseling Center', 2, 'Office', true)
+on conflict (id) do nothing;
+
 -- ==========================================
 -- Report Photo Storage
 -- ==========================================
