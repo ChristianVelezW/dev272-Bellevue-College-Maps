@@ -1,3 +1,4 @@
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { useState } from "react";
@@ -13,7 +14,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Filter } from "../../components/Filter";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { colors } from "../../constants/colors";
-import { useBuildingsQuery } from "../../hooks/useCampusQueries";
+import { campusKeys, useBuildingsQuery } from "../../hooks/useCampusQueries";
+import { useQueryClient } from "@tanstack/react-query";
+
+export { ErrorFallback as ErrorBoundary } from "@/components/ErrorBoundary";
 
 type MapFilter = "Library" | "Food" | "Restrooms" | "Parking";
 
@@ -25,6 +29,19 @@ const MAP_FILTER_OPTIONS: MapFilter[] = [
 ];
 
 export default function MapScreen() {
+  const queryClient = useQueryClient();
+
+  return (
+    <ErrorBoundary
+      onReset={() => {
+        void queryClient.resetQueries({ queryKey: campusKeys.buildings });
+      }}
+    >
+      <MapScreenContent />
+    </ErrorBoundary>
+  );
+}
+function MapScreenContent() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [activeFilter, setActiveFilter] = useState<MapFilter>("Library");
@@ -45,7 +62,6 @@ export default function MapScreen() {
       <View style={[StyleSheet.absoluteFill, styles.mapLayer]}>
         <Text style={styles.placeholder}>Campus map coming soon</Text>
       </View>
-
       <View style={[styles.topOverlay, { paddingTop: insets.top + 9 }]}>
         <Pressable
           accessibilityRole="button"
@@ -69,7 +85,6 @@ export default function MapScreen() {
             Search building or room
           </Text>
         </Pressable>
-
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -86,7 +101,6 @@ export default function MapScreen() {
           ))}
         </ScrollView>
       </View>
-
       {isLoading ? (
         <View style={styles.buildingCard}>
           <View style={styles.cardHandle} />
