@@ -166,6 +166,15 @@ describe("Profile Screen", () => {
 
     expect(await screen.findByText("My Favourite Building")).toBeOnTheScreen();
     expect(screen.getByText("Building")).toBeOnTheScreen();
+    await fireEvent.press(
+      screen.getByRole("button", {
+        name: "Directions to My Favourite Building",
+      }),
+    );
+    expect(mockPush).toHaveBeenLastCalledWith({
+      pathname: "/navigate/[roomId]",
+      params: { roomId: "L", target: "building" },
+    });
   });
 
   test("opens the correct building and floor when a saved place is selected", async () => {
@@ -179,6 +188,13 @@ describe("Profile Screen", () => {
         id: "L",
         floor: "3",
       },
+    });
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Directions to Quiet Study Room" }),
+    );
+    expect(mockPush).toHaveBeenLastCalledWith({
+      pathname: "/navigate/[roomId]",
+      params: { roomId: "L-302" },
     });
   });
 

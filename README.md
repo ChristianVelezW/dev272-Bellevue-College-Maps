@@ -156,6 +156,13 @@ All table definitions, Row Level Security (RLS) policies, and seed rows are stor
 - Android (All Emulators & Physical Android Phones): Runs all navigation, route overlays, and turn-by-turn directions over a blank gray map canvas. (All Android emulators and physical Android phones—even those with the Google Maps app installed—show the gray canvas in Expo Go because Android requires each app to bundle its own Maps API key.)
 - Full Android Map Tiles (`pnpm run start:dev` — Optional): Download and install the prebuilt EAS development `.apk` from the [BC Maps EAS Build](https://expo.dev/accounts/cfvelezbc/projects/bc-Maps/builds/a837e84a-8483-4bd0-9066-8b26e4555f6c) (which bakes `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` from `.env` into the app) onto your Android emulator or physical Android phone once, then run `pnpm run start:dev` (`expo start --dev-client`) to render full Google Maps street and building tiles.
 
+## Known Issues
+
+- Load the campus catalog once with an internet connection before using directions offline. The device keeps the last successful building and room list. Outdoor routes and instructions work from that copy. Background map tiles may be unavailable offline.
+- A building destination ends at a mapped entrance. Room destinations continue with floor and room instructions. Indoor steps are estimates, and GPS may drift near buildings. With location permission denied, manual directions start at the D library entrance.
+- Avoid Stairs excludes mapped stair segments and chooses a door marked accessible. Accessible Routes Only applies the same routing rule and also filters room lists by the catalog accessibility flag. Door hours, slopes, elevator outages, and temporary closures need on-site verification. [Accessibility preference discussion](https://github.com/ChristianVelezW/dev272-Bellevue-College-Maps/issues/71)
+- The graph covers 16 lettered main-campus buildings, including all five in the current catalog. The W construction area, individual houses, and the parking garage as a destination are outside this coverage. The B east and N west doors are excluded from step-free routing until their access is confirmed. Newly added catalog buildings need matching entrance IDs. Walkway geometry and door locations come from published maps and imagery. Check posted detours and report corrections after an on-campus walk. [College campus map](https://www.bellevuecollege.edu/maps-directions/campus-map/) · [Catalog coordination](https://github.com/ChristianVelezW/dev272-Bellevue-College-Maps/issues/56)
+
 ## Testing
 
 We use tests to check that our screens, API functions, and navigation logic work as expected.
