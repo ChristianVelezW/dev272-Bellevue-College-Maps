@@ -1,3 +1,4 @@
+import { DirectionsButton } from "@/components/DirectionsButton";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useRouter } from "expo-router";
@@ -62,6 +63,7 @@ export default function ProfileScreen() {
         id: place.id,
         buildingId: building.id,
         buildingCode: building.code,
+        roomId: room?.id,
         locationName: place.label?.trim() || room?.name || building.name,
         roomNumber: room?.number ?? "Building",
         floor: room?.floor ?? 1,
@@ -124,27 +126,35 @@ export default function ProfileScreen() {
               contentContainerStyle={styles.savedPlacesContainer}
             >
               {savedPlaces.map((place) => (
-                <Pressable
-                  key={place.id}
-                  style={styles.placeCard}
-                  onPress={() =>
-                    router.push({
-                      pathname: "/building/[id]",
-                      params: {
-                        id: place.buildingId,
-                        floor: String(place.floor),
-                      },
-                    })
-                  }
-                >
-                  <View style={styles.buildingLetterContainer}>
-                    <Text style={styles.buildingLetter}>
-                      {place.buildingCode}
-                    </Text>
-                  </View>
-                  <Text style={styles.placeName}>{place.locationName}</Text>
-                  <Text style={styles.roomNumber}>{place.roomNumber}</Text>
-                </Pressable>
+                <View key={place.id} style={styles.placeCard}>
+                  <Pressable
+                    style={styles.placeDetails}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Details for ${place.locationName}`}
+                    onPress={() =>
+                      router.push({
+                        pathname: "/building/[id]",
+                        params: {
+                          id: place.buildingId,
+                          floor: String(place.floor),
+                        },
+                      })
+                    }
+                  >
+                    <View style={styles.buildingLetterContainer}>
+                      <Text style={styles.buildingLetter}>
+                        {place.buildingCode}
+                      </Text>
+                    </View>
+                    <Text style={styles.placeName}>{place.locationName}</Text>
+                    <Text style={styles.roomNumber}>{place.roomNumber}</Text>
+                  </Pressable>
+                  <DirectionsButton
+                    buildingId={place.buildingId}
+                    roomId={place.roomId}
+                    name={place.locationName}
+                  />
+                </View>
               ))}
               {/* Add a Place */}
               <Pressable
@@ -251,11 +261,14 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: colors.tintBorder,
     borderRadius: 12,
-    padding: 12,
+    padding: 6,
+    backgroundColor: colors.white,
+  },
+  placeDetails: {
+    padding: 6,
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
-    backgroundColor: colors.white,
   },
   buildingLetterContainer: {
     width: 58,

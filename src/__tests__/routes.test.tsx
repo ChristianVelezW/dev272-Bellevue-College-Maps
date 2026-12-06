@@ -23,6 +23,7 @@ import ReportIssue from "../app/report";
 const mockReplace = jest.fn();
 const mockBack = jest.fn();
 let mockRoomId: string | string[] = "C-102";
+let mockTarget: string | undefined;
 let mockAvoidStairs = false;
 
 const mockBuildings: CampusBuilding[] = [
@@ -151,7 +152,7 @@ jest.mock("react-native-safe-area-context", () => ({
 
 jest.mock("expo-router", () => ({
   Stack: { Screen: () => null },
-  useLocalSearchParams: () => ({ roomId: mockRoomId }),
+  useLocalSearchParams: () => ({ roomId: mockRoomId, target: mockTarget }),
   useRouter: () => ({
     replace: mockReplace,
     back: mockBack,
@@ -164,6 +165,7 @@ jest.mock("expo-router", () => ({
 beforeEach(() => {
   jest.clearAllMocks();
   mockRoomId = "C-102";
+  mockTarget = undefined;
   mockAvoidStairs = false;
   mockGuidance.mockReturnValue(guiding);
   jest.mocked(getBuildings).mockResolvedValue(mockBuildings);
@@ -267,6 +269,27 @@ describe("Secondary Route & Modal Smoke Tests (#19)", () => {
       "C",
       "Student Union",
       true,
+    );
+  });
+
+  test("building-only directions end at the entrance without room or floor instructions", async () => {
+    mockRoomId = "C";
+    mockTarget = "building";
+    jest
+      .mocked(getBuildings)
+      .mockResolvedValue([{ ...mockBuildings[0], rooms: [] }]);
+    mockGuidance.mockReturnValue({ ...guiding, status: "arrived" });
+    await renderWithQueryClient(<NavigationScreen />);
+    expect(
+      await screen.findByText("You’ve arrived at Student Union."),
+    ).toBeOnTheScreen();
+    expect(screen.getByText("Student Union entrance")).toBeOnTheScreen();
+    expect(screen.queryByText("INDOOR DIRECTIONS")).toBeNull();
+    expect(mockGuidance).toHaveBeenCalledWith(
+      campusGraph,
+      "C",
+      "Student Union",
+      false,
     );
   });
 

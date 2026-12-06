@@ -12,6 +12,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { DirectionsButton } from "../../components/DirectionsButton";
 import { Filter } from "../../components/Filter";
 import { LocationRow } from "../../components/LocationRow";
 import { PrimaryButton } from "../../components/PrimaryButton";
@@ -424,39 +425,54 @@ export default function SearchScreen() {
 
             case "room":
               return (
-                <View style={styles.listRowItem}>
-                  <LocationRow
-                    title={item.room.number}
-                    subtitle={`${item.room.buildingName} · Floor ${item.room.floor} · ${item.room.name}`}
-                    variant="building"
-                    badge={item.room.buildingCode}
-                    accessibilityLabel={`${item.room.number}, ${item.room.buildingName}, Floor ${item.room.floor}, ${item.room.name}${item.room.is_accessible ? ", Accessible" : ""}`}
-                    onPress={() => {
-                      rememberSearch(query || item.room.number);
-                      router.push({
-                        pathname: "/building/[id]",
-                        params: { id: item.room.buildingId },
-                      });
-                    }}
+                <View style={[styles.listRowItem, styles.resultRow]}>
+                  <View style={styles.resultDetails}>
+                    <LocationRow
+                      title={item.room.number}
+                      subtitle={`${item.room.buildingName} · Floor ${item.room.floor} · ${item.room.name}`}
+                      variant="building"
+                      badge={item.room.buildingCode}
+                      accessibilityLabel={`${item.room.number}, ${item.room.buildingName}, Floor ${item.room.floor}, ${item.room.name}${item.room.is_accessible ? ", Accessible" : ""}`}
+                      onPress={() => {
+                        rememberSearch(query || item.room.number);
+                        router.push({
+                          pathname: "/building/[id]",
+                          params: { id: item.room.buildingId },
+                        });
+                      }}
+                    />
+                  </View>
+                  <DirectionsButton
+                    buildingId={item.room.buildingId}
+                    roomId={item.room.id}
+                    name={item.room.number}
+                    onPress={() => rememberSearch(query || item.room.number)}
                   />
                 </View>
               );
 
             case "building":
               return (
-                <View style={styles.listRowItem}>
-                  <LocationRow
-                    title={item.building.name}
-                    subtitle={`${item.building.floors.length} ${item.building.floors.length === 1 ? "floor" : "floors"} · ${item.building.hours}`}
-                    variant="building"
-                    badge={item.building.code}
-                    onPress={() => {
-                      rememberSearch(query || item.building.name);
-                      router.push({
-                        pathname: "/building/[id]",
-                        params: { id: item.building.id },
-                      });
-                    }}
+                <View style={[styles.listRowItem, styles.resultRow]}>
+                  <View style={styles.resultDetails}>
+                    <LocationRow
+                      title={item.building.name}
+                      subtitle={`${item.building.floors.length} ${item.building.floors.length === 1 ? "floor" : "floors"} · ${item.building.hours}`}
+                      variant="building"
+                      badge={item.building.code}
+                      onPress={() => {
+                        rememberSearch(query || item.building.name);
+                        router.push({
+                          pathname: "/building/[id]",
+                          params: { id: item.building.id },
+                        });
+                      }}
+                    />
+                  </View>
+                  <DirectionsButton
+                    buildingId={item.building.id}
+                    name={item.building.name}
+                    onPress={() => rememberSearch(query || item.building.name)}
                   />
                 </View>
               );
@@ -468,6 +484,8 @@ export default function SearchScreen() {
 }
 
 const styles = StyleSheet.create({
+  resultRow: { flexDirection: "row", alignItems: "center" },
+  resultDetails: { flex: 1, minWidth: 0 },
   screen: { flex: 1, backgroundColor: colors.white },
   container: { paddingBottom: 24 },
   header: {

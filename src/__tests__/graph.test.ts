@@ -32,19 +32,16 @@ const junction = [-122, 47.0001];
 const nearJunction = [-122, 47.00012];
 const end = [-122, 47.0002];
 
-test("the campus map has 19 nodes, one three-way junction, and entrances for D, L, and C", () => {
+test("every seeded building has an entrance connected to a campus walkway", () => {
   const { graph, problems } = buildGraph(campusPaths);
   expect(problems).toEqual([]);
-  expect(graph.nodes.size).toBe(19);
-
-  const junctions = [...graph.neighbors.values()].filter(
-    (neighbors) => neighbors.length === 3,
+  const entrances = [...graph.nodes.values()].filter((node) => node.entrance);
+  expect(new Set(entrances.map((node) => node.entrance!.buildingId))).toEqual(
+    new Set(["C", "D", "L", "N", "R"]),
   );
-  expect(junctions).toHaveLength(1);
-  const entrances = [...graph.nodes.values()].map(
-    (node) => node.entrance?.buildingId,
-  );
-  expect(entrances).toEqual(expect.arrayContaining(["D", "L", "C"]));
+  for (const { id } of entrances) {
+    expect(graph.neighbors.get(id)!.length).toBeGreaterThan(0);
+  }
 });
 
 test("lines meeting within 3 m share a node and connect in both directions", () => {

@@ -54,10 +54,15 @@ function feet(meters: number) {
 
 function findDestination(
   buildings: CampusBuilding[],
-  roomId: string | undefined,
+  destinationId: string | undefined,
+  toBuilding: boolean,
 ) {
-  const key = roomId?.trim().toLowerCase();
+  const key = destinationId?.trim().toLowerCase();
   if (!key) return;
+  if (toBuilding) {
+    const building = buildings.find((item) => item.id.toLowerCase() === key);
+    return building && { building, room: undefined };
+  }
   for (const building of buildings) {
     const room = building.rooms.find(
       (candidate) =>
@@ -69,7 +74,11 @@ function findDestination(
 }
 
 export default function NavigationScreen() {
-  const { roomId } = useLocalSearchParams<{ roomId?: string | string[] }>();
+  const { roomId, target } = useLocalSearchParams<{
+    roomId?: string | string[];
+    target?: string;
+  }>();
+  const toBuilding = target === "building";
   const router = useRouter();
   const { avoidStairs } = useCampus();
   const {
@@ -81,6 +90,7 @@ export default function NavigationScreen() {
   const destination = findDestination(
     buildings,
     Array.isArray(roomId) ? roomId[0] : roomId,
+    toBuilding,
   );
 
   return (
@@ -88,7 +98,7 @@ export default function NavigationScreen() {
       <Stack.Screen
         options={{
           title: destination
-            ? `Directions to ${destination.room.number}`
+            ? `Directions to ${destination.room?.number ?? destination.building.name}`
             : "Directions",
           headerTitleAlign: "center",
           headerTitleStyle: {
@@ -102,24 +112,20 @@ export default function NavigationScreen() {
         }}
       />
       {destination ? (
-        <RoomGuidance {...destination} avoidStairs={avoidStairs} />
+        <DestinationGuidance {...destination} avoidStairs={avoidStairs} />
       ) : (
         <View style={styles.fallback}>
           {isLoading && <ActivityIndicator color={colors.brand} />}
           <Text style={styles.sectionTitle}>
             {isLoading
-              ? "Loading room…"
+              ? `Loading ${toBuilding ? "building" : "room"}…`
               : isError
-                ? "Couldn’t load campus rooms"
-                : "Room not found"}
+                ? `Couldn’t load campus ${toBuilding ? "buildings" : "rooms"}`
+                : `${toBuilding ? "Building" : "Room"} not found`}
           </Text>
           {!isLoading &&
             (isError ? (
-              <PrimaryButton
-                label="Try again"
-                accessibilityLabel="Retry loading campus rooms"
-                onPress={() => refetch()}
-              />
+              <PrimaryButton label="Try again" onPress={() => refetch()} />
             ) : (
               <PrimaryButton
                 label="Back to Search"
@@ -132,13 +138,13 @@ export default function NavigationScreen() {
   );
 }
 
-function RoomGuidance({
+function DestinationGuidance({
   building,
   room,
   avoidStairs,
 }: {
   building: CampusBuilding;
-  room: CampusRoom;
+  room?: CampusRoom;
   avoidStairs: boolean;
 }) {
   const router = useRouter();
@@ -160,10 +166,12 @@ function RoomGuidance({
   const stepIndex =
     selection && selection.route === route ? selection.index : 0;
   const manualStep = manual ? maneuvers[stepIndex] : undefined;
-  const indoors =
+  const atEntrance =
     status === "manual-indoors" ||
     status === "arrived" ||
     manualStep?.kind === "arrive";
+  const indoors = atEntrance && room != null;
+  const showOutdoorSteps = !atEntrance && maneuvers.length > 0;
   const coordinates = route?.coordinates ?? [];
   const walked =
     progress && progress.walkedMeters > 0
@@ -192,7 +200,9 @@ function RoomGuidance({
       (avoidStairs
         ? `No step-free route from ${manualOrigin} to this building.`
         : `No walking route from ${manualOrigin} to this building.`),
-    "manual-indoors": `Start at ${manualOrigin}.`,
+    "manual-indoors": room
+      ? `Start at ${manualOrigin}.`
+      : `Your route starts and ends at ${manualOrigin}.`,
     "location-unavailable": "Location unavailable. Check Location Services.",
     "off-campus": "You’re outside the campus paths. Move closer to a walkway.",
     "no-route": avoidStairs
@@ -204,7 +214,7 @@ function RoomGuidance({
   };
   const bannerIcon = showTurn
     ? maneuverIcons[next.kind]
-    : indoors
+    : atEntrance
       ? "location"
       : status === "rerouting"
         ? "sync"
@@ -273,6 +283,15 @@ function RoomGuidance({
             </Marker>
           )}
         </MapView>
+        <Text
+          accessibilityRole="link"
+          style={styles.attribution}
+          onPress={() =>
+            Linking.openURL("https://www.openstreetmap.org/copyright")
+          }
+        >
+          © OpenStreetMap contributors
+        </Text>
         {camera.canRecenter && (
           <Pressable
             accessibilityRole="button"
@@ -328,7 +347,7 @@ function RoomGuidance({
       <View
         style={[
           styles.bottomDrawer,
-          (indoors || maneuvers.length > 0) && styles.expandedDrawer,
+          (indoors || showOutdoorSteps) && styles.expandedDrawer,
           { paddingBottom: Math.max(insets.bottom, 12) },
         ]}
       >
@@ -341,7 +360,9 @@ function RoomGuidance({
               </Text>
             )}
             <Text style={styles.tripSubValue}>
-              Room {room.number} · {building.name}
+              {room
+                ? `Room ${room.number} · ${building.name}`
+                : `${building.name} entrance`}
             </Text>
           </View>
           {avoidStairs && (
@@ -367,7 +388,7 @@ function RoomGuidance({
             </ScrollView>
           </View>
         ) : (
-          maneuvers.length > 0 && (
+          showOutdoorSteps && (
             <View style={styles.stepsSection}>
               <Text style={styles.sectionTitle}>DIRECTIONS</Text>
               <ScrollView style={styles.stepsList} nestedScrollEnabled>
@@ -428,6 +449,15 @@ function RoomGuidance({
 }
 
 const styles = StyleSheet.create({
+  attribution: {
+    position: "absolute",
+    bottom: 22,
+    left: 8,
+    paddingHorizontal: 4,
+    backgroundColor: colors.white,
+    color: colors.secondaryText,
+    fontSize: 11,
+  },
   stepControls: { flexDirection: "row", gap: 12 },
   stepButton: { flex: 1, width: "auto", minHeight: 44, paddingVertical: 8 },
   selectedStep: { backgroundColor: colors.tint },

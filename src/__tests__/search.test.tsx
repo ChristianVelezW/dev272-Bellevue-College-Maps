@@ -87,8 +87,13 @@ async function renderSearch(ui: React.ReactElement) {
 }
 
 beforeEach(() => {
+  jest.useFakeTimers();
   jest.clearAllMocks();
   (getBuildings as jest.Mock).mockResolvedValue(mockBuildings);
+});
+
+afterEach(() => {
+  jest.useRealTimers();
 });
 
 test("filters as you type and clears the query to restore results", async () => {
@@ -132,6 +137,24 @@ test("retains category and accessibility filters and opens a room's building", a
   expect(
     screen.getByRole("button", { name: "Search again for L-201" }),
   ).toBeOnTheScreen();
+});
+
+test("opens directions for the selected room or building directly from search", async () => {
+  await renderSearch(<SearchScreen />);
+  await fireEvent.press(
+    await screen.findByRole("button", { name: "Directions to L-201" }),
+  );
+  expect(mockPush).toHaveBeenLastCalledWith({
+    pathname: "/navigate/[roomId]",
+    params: { roomId: "L-201" },
+  });
+  await fireEvent.press(
+    screen.getByRole("button", { name: "Directions to L Building" }),
+  );
+  expect(mockPush).toHaveBeenLastCalledWith({
+    pathname: "/navigate/[roomId]",
+    params: { roomId: "L", target: "building" },
+  });
 });
 
 test("remembers submitted searches once and recalls them across filters", async () => {

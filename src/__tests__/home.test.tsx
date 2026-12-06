@@ -99,11 +99,32 @@ test("shows error card and retries loading building info", async () => {
   ).toBeOnTheScreen();
 });
 
-test("shows empty fallback card when Building D is not in returned buildings", async () => {
+test("shows the empty card when there are no buildings", async () => {
   (getBuildings as jest.Mock).mockResolvedValueOnce([]);
   await renderHome(<Index />);
 
-  expect(await screen.findByText("Building D unavailable")).toBeOnTheScreen();
+  expect(await screen.findByText("No buildings available")).toBeOnTheScreen();
+});
+
+test("the map can start directions to a different building", async () => {
+  const building = {
+    ...mockBuildings[0],
+    id: "R",
+    code: "R",
+    name: "R Building",
+  };
+  jest.mocked(getBuildings).mockResolvedValueOnce([...mockBuildings, building]);
+  await renderHome(<Index />);
+  await fireEvent.press(
+    await screen.findByRole("button", { name: "Select R Building" }),
+  );
+  await fireEvent.press(
+    screen.getByRole("button", { name: "Directions to R Building" }),
+  );
+  expect(mockPush).toHaveBeenLastCalledWith({
+    pathname: "/navigate/[roomId]",
+    params: { roomId: "R", target: "building" },
+  });
 });
 
 test("opens the Search tab when the map search bar is pressed", async () => {
@@ -117,7 +138,7 @@ test("opens the Search tab when the map search bar is pressed", async () => {
   expect(mockNavigate).toHaveBeenCalledWith("/search");
 });
 
-test("shows the D Building summary and opens its details", async () => {
+test("the map card opens building details and entrance directions even without rooms", async () => {
   await renderHome(<Index />);
 
   expect(
@@ -130,6 +151,15 @@ test("shows the D Building summary and opens its details", async () => {
   expect(mockPush).toHaveBeenCalledWith({
     pathname: "/building/[id]",
     params: { id: "D" },
+  });
+  await fireEvent.press(
+    screen.getByRole("button", {
+      name: "Directions to D Building (Library Media Center)",
+    }),
+  );
+  expect(mockPush).toHaveBeenLastCalledWith({
+    pathname: "/navigate/[roomId]",
+    params: { roomId: "D", target: "building" },
   });
 });
 

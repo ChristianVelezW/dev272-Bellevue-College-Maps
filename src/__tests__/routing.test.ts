@@ -8,6 +8,44 @@ import {
 
 const { graph: campus } = buildGraph(campusPaths);
 
+test("all five buildings connect to the manual start with stairs allowed or avoided", () => {
+  const start = [...campus.nodes.values()].find(
+    (node) => node.entrance?.buildingId === "D",
+  )!;
+  for (const buildingId of ["C", "D", "L", "N", "R"]) {
+    for (const avoidStairs of [false, true]) {
+      const route = routeFromPosition(
+        campus,
+        start.coordinate,
+        buildingId,
+        avoidStairs,
+      )!;
+      const end = campus.nodes.get(route.nodeIds[route.nodeIds.length - 1])!;
+      expect(end.entrance?.buildingId).toBe(buildingId);
+      if (avoidStairs) expect(end.entrance?.accessible).toBe(true);
+    }
+  }
+});
+
+test("the campus route to R can use the stair shortcut or the longer sidewalk", () => {
+  const start = [...campus.nodes.values()].find(
+    (node) => node.entrance?.buildingId === "D",
+  )!;
+  const direct = shortestRoute(campus, start.id, "R")!;
+  const stepFree = shortestRoute(campus, start.id, "R", true)!;
+  const usesStairs = (ids: number[]) =>
+    ids
+      .slice(1)
+      .some((id, i) =>
+        campus.neighbors
+          .get(ids[i])!
+          .some(({ nodeId, edge }) => nodeId === id && edge.stairs),
+      );
+  expect(usesStairs(direct.nodeIds)).toBe(true);
+  expect(usesStairs(stepFree.nodeIds)).toBe(false);
+  expect(stepFree.lengthMeters).toBeGreaterThan(direct.lengthMeters);
+});
+
 test("a position beside the C walkway snaps to the middle of its nearest edge", () => {
   const snap = snapToNetwork(campus, {
     latitude: 47.584432,

@@ -1,5 +1,10 @@
 {
   "type": "FeatureCollection",
+  "attribution": "© OpenStreetMap contributors (https://www.openstreetmap.org/copyright)",
+  "sources": [
+    "https://www.bellevuecollege.edu/maps-directions/campus-map/",
+    "https://www.openstreetmap.org/#map=18/47.58435/-122.14898"
+  ],
   "features": [
     {
       "type": "Feature",
@@ -74,6 +79,147 @@
       "geometry": {
         "type": "Point",
         "coordinates": [-122.149518, 47.584476]
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [-122.149432, 47.58444],
+          [-122.1494334, 47.5843966],
+          [-122.1494183, 47.5837944],
+          [-122.1495085, 47.5836412],
+          [-122.1497177, 47.5836412],
+          [-122.1497281, 47.5833938],
+          [-122.1497379, 47.5832016],
+          [-122.149827, 47.5830843],
+          [-122.1498217, 47.5825075],
+          [-122.1498207, 47.5824031],
+          [-122.1498188, 47.58219]
+        ]
+      },
+      "properties": {
+        "stairs": false
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-122.1498188, 47.58219]
+      },
+      "properties": {
+        "buildingId": "N",
+        "accessible": true
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [-122.147496, 47.584736],
+          [-122.1473888, 47.5847346],
+          [-122.1473884, 47.5847556],
+          [-122.1475208, 47.5848114],
+          [-122.1475233, 47.5849778],
+          [-122.1475485, 47.5850533],
+          [-122.1475345, 47.5850898],
+          [-122.1475116, 47.585106],
+          [-122.1474676, 47.5851191]
+        ]
+      },
+      "properties": {
+        "stairs": false
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [-122.1474676, 47.5851191],
+          [-122.1476637, 47.5851886]
+        ]
+      },
+      "properties": {
+        "stairs": false
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [-122.1476637, 47.5851886],
+          [-122.1477522, 47.58522]
+        ]
+      },
+      "properties": {
+        "stairs": true
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [-122.1477522, 47.58522],
+          [-122.1477862, 47.5852321],
+          [-122.1478307, 47.5852608]
+        ]
+      },
+      "properties": {
+        "stairs": false
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [-122.1474676, 47.5851191],
+          [-122.1474632, 47.5852589],
+          [-122.1478307, 47.5852608]
+        ]
+      },
+      "properties": {
+        "stairs": false
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [-122.1478307, 47.5852608],
+          [-122.1480591, 47.5852606],
+          [-122.1481938, 47.5852676],
+          [-122.1482935, 47.5852914],
+          [-122.1484581, 47.5853767],
+          [-122.1484563, 47.5854756],
+          [-122.1484356, 47.5860774],
+          [-122.1491999, 47.5860889],
+          [-122.1493065, 47.5860905],
+          [-122.14931, 47.585972],
+          [-122.149483, 47.585977],
+          [-122.149483, 47.586023]
+        ]
+      },
+      "properties": {
+        "stairs": false
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-122.149483, 47.586023]
+      },
+      "properties": {
+        "buildingId": "R",
+        "accessible": true
       }
     }
   ]
