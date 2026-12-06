@@ -1,5 +1,6 @@
 import { getBuildingById, getBuildings } from "@/api/building";
 import BuildingDetailScreen from "@/app/building/[id]";
+import * as campusPreferences from "@/context/CampusContext";
 import { CampusProvider } from "@/context/CampusContext";
 import type { CampusBuilding } from "@/types/campus";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -9,6 +10,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react-native";
 
 jest.mock("@/api/building", () => ({
@@ -16,7 +18,9 @@ jest.mock("@/api/building", () => ({
   getBuildingById: jest.fn(),
 }));
 
-let mockParams: { id?: string | string[] } = { id: "L" };
+let mockParams: { id?: string | string[]; roomId?: string; floor?: string } = {
+  id: "L",
+};
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
 const mockBack = jest.fn();
@@ -154,6 +158,7 @@ async function renderDetail(
 }
 
 beforeEach(() => {
+  jest.useFakeTimers();
   mockParams = { id: "L" };
   jest.clearAllMocks();
   (getBuildings as jest.Mock).mockResolvedValue(mockBuildings);
@@ -161,6 +166,10 @@ beforeEach(() => {
     const key = id.trim().toLowerCase();
     return mockBuildings.find((b) => b.id.toLowerCase() === key) ?? null;
   });
+});
+
+afterEach(() => {
+  jest.useRealTimers();
 });
 
 test("shows loading state while fetching building details", async () => {
@@ -195,7 +204,7 @@ test("shows the requested building and changes the plan, rooms, and destination 
 
   expect(screen.getByRole("tab", { name: "Floor 2" })).toBeSelected();
   expect(
-    screen.getByText("Floor plan · Floor 2 (room 201 highlighted)"),
+    within(screen.getByTestId("floor-diagram")).getByText("Room L-201"),
   ).toBeOnTheScreen();
   expect(screen.getByText("ROOMS ON FLOOR 2")).toBeOnTheScreen();
   expect(screen.getByText("L-201 · Classroom")).toBeOnTheScreen();
@@ -214,6 +223,64 @@ test("shows the requested building and changes the plan, rooms, and destination 
   expect(mockPush).toHaveBeenLastCalledWith({
     pathname: "/navigate/[roomId]",
     params: { roomId: "L-205" },
+  });
+});
+
+test("the header centers a read-only map on the building entrance", async () => {
+  mockParams = { id: "N" };
+  await renderDetail(<BuildingDetailScreen />);
+  const map = await screen.findByTestId("building-entrance-map");
+  const coordinate = { latitude: 47.58219, longitude: -122.1498188 };
+  expect(map.props).toMatchObject({
+    region: coordinate,
+    zoomEnabled: false,
+    scrollEnabled: false,
+    pitchEnabled: false,
+    rotateEnabled: false,
+    toolbarEnabled: false,
+  });
+  expect(screen.getByTestId("building-entrance-pin").props.coordinate).toEqual(
+    coordinate,
+  );
+});
+
+test("an unmapped building with no floors still displays its details", async () => {
+  jest.mocked(getBuildingById).mockResolvedValueOnce({
+    ...mockBuildings[0],
+    id: "X",
+    name: "New Building",
+    floors: [],
+    rooms: [],
+  });
+  await renderDetail(<BuildingDetailScreen />);
+  expect(
+    await screen.findByText("Entrance location unavailable for New Building."),
+  ).toBeOnTheScreen();
+  expect(screen.queryByTestId("building-entrance-pin")).toBeNull();
+  expect(screen.queryByTestId("floor-diagram")).toBeNull();
+  expect(
+    screen.getByText("No rooms listed for this building."),
+  ).toBeOnTheScreen();
+});
+
+test("opening a specific room highlights that room and uses its ID for directions", async () => {
+  const building = mockBuildings[0];
+  const rooms = building.rooms.map((room) =>
+    room.number === "L-205" ? { ...room, id: "selected-room" } : room,
+  );
+  jest.mocked(getBuildingById).mockResolvedValueOnce({ ...building, rooms });
+  mockParams = { id: "L", roomId: "selected-room" };
+  await renderDetail(<BuildingDetailScreen />);
+  expect(await screen.findByRole("tab", { name: "Floor 2" })).toBeSelected();
+  expect(
+    within(screen.getByTestId("floor-diagram")).getByText("Room L-205"),
+  ).toBeOnTheScreen();
+  await fireEvent.press(
+    screen.getByRole("button", { name: "Directions to L-205" }),
+  );
+  expect(mockPush).toHaveBeenLastCalledWith({
+    pathname: "/navigate/[roomId]",
+    params: { roomId: "selected-room" },
   });
 });
 
@@ -248,19 +315,29 @@ test("handles an empty floor and updates to a floor with rooms", async () => {
   expect(
     await screen.findByText("No rooms listed on Floor 1."),
   ).toBeOnTheScreen();
-  expect(screen.getByText("Floor plan · Floor 1")).toBeOnTheScreen();
+  expect(
+    within(screen.getByTestId("floor-diagram")).getByLabelText("Floor 1"),
+  ).toBeSelected();
+  expect(
+    within(screen.getByTestId("floor-diagram")).queryByText(/^Room /),
+  ).toBeNull();
   expect(screen.queryByRole("button", { name: /^Directions to / })).toBeNull();
   await fireEvent.press(screen.getByRole("tab", { name: "Floor 2" }));
   expect(screen.getByText("N-201 · Computer Science Lab")).toBeOnTheScreen();
   expect(screen.queryByText("No rooms listed on Floor 1.")).toBeNull();
   expect(
-    screen.getByText("Floor plan · Floor 2 (room 201 highlighted)"),
+    within(screen.getByTestId("floor-diagram")).getByText("Room N-201"),
   ).toBeOnTheScreen();
   expect(
     screen.getByRole("button", { name: "Directions to N-201" }),
   ).toBeOnTheScreen();
   await fireEvent.press(screen.getByRole("tab", { name: "Floor 1" }));
-  expect(screen.getByText("Floor plan · Floor 1")).toBeOnTheScreen();
+  expect(
+    within(screen.getByTestId("floor-diagram")).getByLabelText("Floor 1"),
+  ).toBeSelected();
+  expect(
+    within(screen.getByTestId("floor-diagram")).queryByText(/^Room /),
+  ).toBeNull();
   expect(screen.queryByRole("button", { name: /^Directions to / })).toBeNull();
 });
 
@@ -299,4 +376,24 @@ test("supports pull-to-refresh on building details", async () => {
   await waitFor(() => {
     expect(getBuildingById).toHaveBeenCalledTimes(1);
   });
+});
+
+test("the global accessibility preference filters rooms in building details", async () => {
+  const preferences = jest
+    .spyOn(campusPreferences, "useCampus")
+    .mockReturnValue({
+      accessibleOnly: true,
+      avoidStairs: false,
+      setAccessibleOnly: jest.fn(),
+      setAvoidStairs: jest.fn(),
+    });
+  try {
+    await renderDetail(<BuildingDetailScreen />);
+    await fireEvent.press(await screen.findByRole("tab", { name: "Floor 2" }));
+    expect(await screen.findByText("L-201 · Classroom")).toBeOnTheScreen();
+    expect(screen.queryByText(/L-225/)).toBeNull();
+    expect(screen.queryByText("Stairs allowed")).toBeNull();
+  } finally {
+    preferences.mockRestore();
+  }
 });

@@ -1,20 +1,28 @@
 import { CampusProvider } from "@/context/CampusContext";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createCampusQueryClient,
+  restoreCampusCatalog,
+} from "@/lib/campusQueryClient";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { Stack } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { ActivityIndicator } from "react-native";
 
 export default function RootLayout() {
-  const [queryClient] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: {
-          queries: {
-            staleTime: 1000 * 60 * 5, // 5 min
-            retry: 1,
-          },
-        },
-      }),
-  );
+  const [queryClient] = useState(createCampusQueryClient);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void restoreCampusCatalog(queryClient).then(() => {
+      if (active) setReady(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [queryClient]);
+
+  if (!ready)
+    return <ActivityIndicator accessibilityLabel="Loading saved campus data" />;
 
   return (
     <QueryClientProvider client={queryClient}>

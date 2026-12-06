@@ -9,7 +9,8 @@
     // Global types to load. TypeScript 6 loads none on its own; "jest" makes
     // test, expect, and jest known in test files and jest.setup.ts.
     "types": [
-      "jest"
+      "jest",
+      "node"
     ],
     // Import shortcuts: "@/components/Toggle" means "src/components/Toggle".
     "paths": {

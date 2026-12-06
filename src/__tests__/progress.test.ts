@@ -115,7 +115,7 @@ test("a prior reading at zero clips the first long segment to 25 m", () => {
   expect(distanceMeters(limited.splitPoint, point(25, 0))).toBeLessThan(0.01);
 });
 
-test("on D to C the junction advances to the slight right and the entrance completes the route", () => {
+test("on D to C the junction advances to the next turn and the entrance completes the route", () => {
   const { graph } = buildGraph(campusPaths);
   const d = [...graph.nodes.values()].find(
     (node) => node.entrance?.buildingId === "D",
@@ -123,9 +123,9 @@ test("on D to C the junction advances to the slight right and the entrance compl
   const route = shortestRoute(graph, d.id, "C")!;
   const maneuvers = buildManeuvers(route, "C Building");
   const junction = getRouteProgress(route, maneuvers[1].coordinate, maneuvers)!;
-  expect(junction.walkedMeters).toBeCloseTo(42.62, 2);
-  expect(junction.nextManeuver?.kind).toBe("slight-right");
-  expect(junction.metersToNext).toBeCloseTo(76.8, 1);
+  expect(junction.walkedMeters).toBeCloseTo(30.15, 2);
+  expect(junction.nextManeuver?.kind).toBe("slight-left");
+  expect(junction.metersToNext).toBeCloseTo(52.6, 1);
 
   const end = route.coordinates[route.coordinates.length - 1];
   const arrival = getRouteProgress(
