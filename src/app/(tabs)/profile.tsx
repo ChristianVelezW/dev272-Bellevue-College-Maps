@@ -43,23 +43,27 @@ function ProfileScreenContent() {
     useCampus();
 
   const {
-    data: buildings = [],
+    data: buildingsData,
     isLoading: isBuildingsLoading,
     isError: isBuildingsError,
     refetch: refetchBuildings,
     isRefetching: isBuildingsRefetching,
   } = useBuildingsQuery();
+  const buildings = buildingsData ?? [];
 
   const {
-    data: savedPlaceRefs = [],
+    data: savedPlaceRefsData,
     isLoading: isSavedPlacesLoading,
     isError: isSavedPlacesError,
     refetch: refetchSavedPlaces,
     isRefetching: isSavedPlacesRefetching,
   } = useSavedPlacesQuery();
+  const savedPlaceRefs = savedPlaceRefsData ?? [];
 
   const isLoading = isBuildingsLoading || isSavedPlacesLoading;
   const isError = isBuildingsError || isSavedPlacesError;
+  const showError =
+    isError && buildings.length === 0 && savedPlaceRefs.length === 0;
   const isRefreshing =
     (isBuildingsRefetching || isSavedPlacesRefetching) && !isLoading;
 
@@ -107,7 +111,7 @@ function ProfileScreenContent() {
             <ActivityIndicator size="small" color={colors.brand} />
             <Text style={styles.stateText}>Loading saved places...</Text>
           </View>
-        ) : isError ? (
+        ) : showError ? (
           <View style={styles.stateBox}>
             <Text style={styles.stateText}>
               Could not load your saved places. Check your connection and try
@@ -117,6 +121,7 @@ function ProfileScreenContent() {
               label="Retry"
               accessibilityLabel="Retry loading saved places"
               iconName="refresh"
+              isLoading={isBuildingsRefetching || isSavedPlacesRefetching}
               onPress={() => {
                 void refetchBuildings();
                 void refetchSavedPlaces();
