@@ -1,7 +1,7 @@
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -11,6 +11,9 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import MapView, { Marker, Polyline } from "react-native-maps";
+import { campusWalkways, getBuildingEntrance } from "@/data/campusGraph";
+import { MapAttribution } from "@/components/MapAttribution";
 import { DirectionsButton } from "../../components/DirectionsButton";
 import { Filter } from "../../components/Filter";
 import { PrimaryButton } from "../../components/PrimaryButton";
@@ -45,6 +48,9 @@ export default function MapScreen() {
 function MapScreenContent() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const mapRef = useRef<MapView>(null);
+  const fittedCampus = useRef(false);
+  const [mapReady, setMapReady] = useState(false);
   const [activeFilter, setActiveFilter] = useState<MapFilter>("Library");
   const [selectedBuildingId, setSelectedBuildingId] = useState("D");
 
@@ -58,11 +64,29 @@ function MapScreenContent() {
   const building =
     buildings.find((item) => item.id === selectedBuildingId) ?? buildings[0];
 
+  const pins = useMemo(
+    () =>
+      buildings.flatMap((item) => {
+        const coordinate = getBuildingEntrance(item.id);
+        return coordinate ? [{ building: item, coordinate }] : [];
+      }),
+    [buildings],
+  );
+
+  useEffect(() => {
+    if (!mapReady || fittedCampus.current || pins.length < 2) return;
+    mapRef.current?.fitToCoordinates(
+      pins.map((pin) => pin.coordinate),
+      {
+        edgePadding: { top: 32, right: 32, bottom: 38, left: 32 },
+        animated: false,
+      },
+    );
+    fittedCampus.current = true;
+  }, [mapReady, pins]);
+
   return (
     <View style={styles.container}>
-      <View style={[StyleSheet.absoluteFill, styles.mapLayer]}>
-        <Text style={styles.placeholder}>Campus map coming soon</Text>
-      </View>
       <View style={[styles.topOverlay, { paddingTop: insets.top + 9 }]}>
         <Pressable
           accessibilityRole="button"
@@ -102,6 +126,57 @@ function MapScreenContent() {
           ))}
         </ScrollView>
       </View>
+
+      <View style={styles.mapLayer}>
+        <MapView
+          ref={mapRef}
+          onMapReady={() => setMapReady(true)}
+          testID="home-map"
+          style={StyleSheet.absoluteFill}
+          initialRegion={{
+            latitude: 47.58535,
+            longitude: -122.1482,
+            latitudeDelta: 0.009,
+            longitudeDelta: 0.009,
+          }}
+          moveOnMarkerPress={false}
+          toolbarEnabled={false}
+        >
+          {campusWalkways.map((line, index) => (
+            <Polyline
+              key={index}
+              coordinates={line}
+              strokeColor={colors.tintBorder}
+              strokeWidth={2}
+            />
+          ))}
+          {pins.map(({ building: item, coordinate }) => {
+            const selected = item.id === building?.id;
+            return (
+              <Marker
+                key={item.id}
+                identifier={item.id}
+                testID={`building-pin-${item.id}`}
+                coordinate={coordinate}
+                title={item.name}
+                anchor={{ x: 0.5, y: 0.5 }}
+                zIndex={selected ? 1 : 0}
+                onPress={() => setSelectedBuildingId(item.id)}
+              >
+                <View style={[styles.pin, selected && styles.selectedPin]}>
+                  <Text
+                    style={[styles.pinCode, selected && styles.selectedPinCode]}
+                  >
+                    {item.code}
+                  </Text>
+                </View>
+              </Marker>
+            );
+          })}
+        </MapView>
+        <MapAttribution />
+      </View>
+
       {isLoading ? (
         <View style={styles.buildingCard}>
           <View style={styles.cardHandle} />
@@ -216,23 +291,25 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  mapLayer: {
-    backgroundColor: colors.tint,
+  pin: {
+    minWidth: 26,
+    height: 26,
+    borderRadius: 13,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 16,
-    paddingBottom: 16,
+    paddingHorizontal: 3,
+    borderWidth: 1.5,
+    borderColor: colors.brand,
+    backgroundColor: colors.white,
   },
-  placeholder: {
-    fontSize: 14,
-    color: colors.secondaryText,
-  },
+  selectedPin: { backgroundColor: colors.brand, borderColor: colors.white },
+  pinCode: { color: colors.brand, fontSize: 13, fontWeight: "700" },
+  selectedPinCode: { color: colors.white },
+  mapLayer: { flex: 1, backgroundColor: colors.tint },
   topOverlay: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
     paddingHorizontal: 16,
+    paddingBottom: 10,
+    backgroundColor: colors.white,
   },
   searchBar: {
     height: 50,
@@ -272,10 +349,7 @@ const styles = StyleSheet.create({
     color: colors.gray,
   },
   buildingCard: {
-    position: "absolute",
-    bottom: 12,
-    left: 12,
-    right: 12,
+    margin: 12,
     backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: colors.tintBorder,

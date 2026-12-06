@@ -1,3 +1,5 @@
+import { BuildingMapHeader } from "@/components/BuildingMapHeader";
+import { FloorDiagram } from "@/components/FloorDiagram";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { useQueryClient } from "@tanstack/react-query";
@@ -22,42 +24,17 @@ import { CampusBuilding } from "../../types/campus";
 
 export { ErrorFallback as ErrorBoundary } from "@/components/ErrorBoundary";
 
-function Placeholder({
-  label,
-  photo = false,
-}: {
-  label: string;
-  photo?: boolean;
-}) {
-  return (
-    <View style={[styles.placeholder, photo && styles.photo]}>
-      <Image
-        source={require("../../../assets/building-detail/placeholder-diagonal-down.svg")}
-        style={StyleSheet.absoluteFill}
-        contentFit="fill"
-        accessibilityElementsHidden
-      />
-      <Image
-        source={require("../../../assets/building-detail/placeholder-diagonal-up.svg")}
-        style={StyleSheet.absoluteFill}
-        contentFit="fill"
-        accessibilityElementsHidden
-      />
-      <View style={styles.placeholderPill}>
-        <Text style={styles.placeholderText}>{label}</Text>
-      </View>
-    </View>
-  );
-}
-
 export default function BuildingDetailScreen() {
-  const { id, floor } = useLocalSearchParams<{
+  const { id, floor, roomId } = useLocalSearchParams<{
     id?: string | string[];
     floor?: string | string[];
+    roomId?: string | string[];
   }>();
   const router = useRouter();
   const queryClient = useQueryClient();
   const buildingId = Array.isArray(id) ? id[0] : id;
+  const requestedRoomId = Array.isArray(roomId) ? roomId[0] : roomId;
+  const requestedFloor = Array.isArray(floor) ? floor[0] : floor;
 
   const goBack = () => {
     if (router.canGoBack()) {
@@ -108,7 +85,11 @@ export default function BuildingDetailScreen() {
           });
         }}
       >
-        <BuildingDetailScreenContent buildingId={buildingId} floor={floor} />
+        <BuildingDetailScreenContent
+          buildingId={buildingId}
+          requestedFloor={requestedFloor}
+          requestedRoomId={requestedRoomId}
+        />
       </ErrorBoundary>
     </View>
   );
@@ -116,10 +97,12 @@ export default function BuildingDetailScreen() {
 
 function BuildingDetailScreenContent({
   buildingId,
-  floor,
+  requestedFloor,
+  requestedRoomId,
 }: {
   buildingId?: string;
-  floor?: string | string[];
+  requestedFloor?: string;
+  requestedRoomId?: string;
 }) {
   const router = useRouter();
   const {
@@ -166,9 +149,10 @@ function BuildingDetailScreenContent({
   if (building) {
     return (
       <BuildingContent
-        key={`${building.id}-${floor}`}
+        key={`${building.id}-${requestedFloor}-${requestedRoomId}`}
         building={building}
-        initialFloor={Number(Array.isArray(floor) ? floor[0] : floor) || 1}
+        initialFloor={requestedFloor ? Number(requestedFloor) : undefined}
+        requestedRoomId={requestedRoomId}
         isRefreshing={isRefetching && !isLoading}
         onRefresh={() => {
           void refetch();
@@ -195,25 +179,29 @@ function BuildingDetailScreenContent({
     </View>
   );
 }
-
 function BuildingContent({
   building,
   initialFloor,
+  requestedRoomId,
   isRefreshing,
   onRefresh,
 }: {
   building: CampusBuilding;
   initialFloor?: number;
+  requestedRoomId?: string;
   isRefreshing: boolean;
   onRefresh: () => void;
 }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { accessibleOnly } = useCampus();
+  const { accessibleOnly, avoidStairs } = useCampus();
+  const requestedRoom = building.rooms.find(
+    (room) =>
+      room.id === requestedRoomId && (!accessibleOnly || room.is_accessible),
+  );
+  const firstFloor = requestedRoom?.floor ?? initialFloor ?? 1;
   const [selectedFloor, setSelectedFloor] = useState(
-    building.floors.includes(initialFloor ?? 1)
-      ? (initialFloor ?? 1)
-      : building.floors[0],
+    building.floors.includes(firstFloor) ? firstFloor : building.floors[0],
   );
   const activeFloor = building.floors.includes(selectedFloor)
     ? selectedFloor
@@ -222,7 +210,10 @@ function BuildingContent({
     (room) =>
       room.floor === activeFloor && (!accessibleOnly || room.is_accessible),
   );
-  const primaryRoom = roomsOnFloor[0];
+  const primaryRoom =
+    requestedRoom && requestedRoom.floor === activeFloor
+      ? requestedRoom
+      : roomsOnFloor[0];
   const navigateToRoom = (roomId: string) =>
     router.push({ pathname: "/navigate/[roomId]", params: { roomId } });
 
@@ -241,7 +232,7 @@ function BuildingContent({
           />
         }
       >
-        <Placeholder label="Building photo" photo />
+        <BuildingMapHeader building={building} />
         <View
           style={[
             styles.content,
@@ -303,12 +294,14 @@ function BuildingContent({
               ))}
             </View>
           ) : null}
-          <Placeholder
-            label={
-              activeFloor === undefined
-                ? "Floor plan unavailable"
-                : `Floor plan · Floor ${activeFloor}${roomsOnFloor[0] ? ` (room ${roomsOnFloor[0].number.replace(`${building.code}-`, "")} highlighted)` : ""}`
-            }
+          <FloorDiagram
+            floors={building.floors}
+            selectedFloor={activeFloor}
+            roomNumber={primaryRoom?.number}
+            hasElevator={building.tags.some(
+              (tag) => tag.trim().toLowerCase() === "elevator",
+            )}
+            avoidStairs={avoidStairs || accessibleOnly}
           />
           <Text style={styles.sectionLabel} accessibilityRole="header">
             {activeFloor === undefined
@@ -332,7 +325,7 @@ function BuildingContent({
                     room.is_accessible ? `${room.type} · Accessible` : room.type
                   }
                   badge={room.number.replace(`${building.code}-`, "")}
-                  onPress={() => navigateToRoom(room.number)}
+                  onPress={() => navigateToRoom(room.id)}
                 />
               ))
             )}
@@ -353,7 +346,7 @@ function BuildingContent({
           <PrimaryButton
             label={`Directions to ${primaryRoom.number}`}
             iconName="navigate"
-            onPress={() => navigateToRoom(primaryRoom.number)}
+            onPress={() => navigateToRoom(primaryRoom.id)}
           />
         </View>
       ) : null}
@@ -434,30 +427,6 @@ const styles = StyleSheet.create({
     fontWeight: "500",
   },
   floorTextActive: { color: colors.text, fontWeight: "600" },
-  placeholder: {
-    height: 120,
-    backgroundColor: colors.tint,
-    borderWidth: 1,
-    borderColor: colors.tintBorder,
-    justifyContent: "center",
-    alignItems: "center",
-    overflow: "hidden",
-  },
-  photo: { height: 150 },
-  placeholderPill: {
-    backgroundColor: colors.tint,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 6,
-    maxWidth: "100%",
-  },
-  placeholderText: {
-    color: colors.secondaryText,
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: "500",
-    textAlign: "center",
-  },
   sectionLabel: {
     color: colors.brand,
     fontSize: 13,
