@@ -440,7 +440,10 @@ export default function SearchScreen() {
                         rememberSearch(query || item.room.number);
                         router.push({
                           pathname: "/building/[id]",
-                          params: { id: item.room.buildingId },
+                          params: {
+                            id: item.room.buildingId,
+                            roomId: item.room.id,
+                          },
                         });
                       }}
                     />

@@ -1,5 +1,6 @@
 import { getBuildings } from "@/api/building";
 import Index from "@/app/(tabs)/index";
+import campusPaths from "@/data/campus-paths.json";
 import { CampusProvider } from "@/context/CampusContext";
 import type { CampusBuilding } from "@/types/campus";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -66,11 +67,73 @@ afterEach(async () => {
   queryClient.clear();
 });
 
-test("map screen shows the campus map placeholder", async () => {
+test("the campus map shows one real entrance per mapped catalog building", async () => {
+  const ids = ["D", "L", "C", "N", "R", "unmapped"];
+  const records = ids.map((id) => ({
+    ...mockBuildings[0],
+    id,
+    code: id,
+    name: id + " Building",
+  }));
+  jest.mocked(getBuildings).mockResolvedValueOnce(records);
   await renderHome(<Index />);
+  await screen.findByText("D Building");
+  expect(screen.getByTestId("home-map")).toBeOnTheScreen();
+  expect(screen.getAllByTestId(/^building-pin-/)).toHaveLength(5);
+  for (const id of ids.slice(0, 5)) {
+    const door = campusPaths.features.find(
+      (f) =>
+        f.geometry.type === "Point" &&
+        f.properties.buildingId === id &&
+        f.properties.accessible,
+    )!;
+    const [longitude, latitude] = door.geometry.coordinates;
+    expect(screen.getByTestId(`building-pin-${id}`).props.coordinate).toEqual({
+      latitude,
+      longitude,
+    });
+  }
+  await fireEvent.press(
+    screen.getByRole("button", { name: "Select unmapped Building" }),
+  );
+  expect(
+    screen.getByRole("button", { name: "Directions to unmapped Building" }),
+  ).toBeOnTheScreen();
+});
 
-  expect(screen.getByText("Campus map coming soon")).toBeOnTheScreen();
-  await screen.findByText("D Building (Library Media Center)");
+test("pressing a marker selects its card and chip, and the chips update the pins", async () => {
+  const r = { ...mockBuildings[0], id: "R", code: "R", name: "R Building" };
+  jest.mocked(getBuildings).mockResolvedValueOnce([...mockBuildings, r]);
+  await renderHome(<Index />);
+  const rPin = await screen.findByTestId("building-pin-R");
+  const { mockCamera } = jest.requireMock("react-native-maps");
+  await fireEvent(screen.getByTestId("home-map"), "mapReady");
+  expect(mockCamera.fitToCoordinates).toHaveBeenCalledWith(
+    [
+      screen.getByTestId("building-pin-D").props.coordinate,
+      rPin.props.coordinate,
+    ],
+    expect.objectContaining({ animated: false }),
+  );
+  await fireEvent.press(rPin);
+  expect(screen.getByText("R Building")).toBeOnTheScreen();
+  expect(
+    screen.getByRole("button", { name: "Select R Building" }),
+  ).toBeSelected();
+  expect(screen.getByTestId("building-pin-R").props.zIndex).toBe(1);
+  await fireEvent.press(screen.getByRole("button", { name: "Details" }));
+  expect(mockPush).toHaveBeenLastCalledWith({
+    pathname: "/building/[id]",
+    params: { id: "R" },
+  });
+  await fireEvent.press(
+    screen.getByRole("button", {
+      name: "Select D Building (Library Media Center)",
+    }),
+  );
+  expect(screen.getByTestId("building-pin-D").props.zIndex).toBe(1);
+  expect(screen.getByTestId("building-pin-R").props.zIndex).toBe(0);
+  expect(mockCamera.fitToCoordinates).toHaveBeenCalledTimes(1);
 });
 
 test("shows loading state while building info is fetching", async () => {
@@ -163,7 +226,7 @@ test("the map card opens building details and entrance directions even without r
   });
 });
 
-test("starts with Library selected and switches the placeholder filter to Food", async () => {
+test("starts with Library selected and switches the filter to Food", async () => {
   await renderHome(<Index />);
   await screen.findByText("D Building (Library Media Center)");
 

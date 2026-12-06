@@ -1,8 +1,10 @@
+import { MapAttribution } from "@/components/MapAttribution";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { colors } from "@/constants/colors";
 import { useCampus } from "@/context/CampusContext";
 import {
   campusGraph,
+  campusEntrances,
   campusWalkways,
   mainCampusEntranceBuildingId,
 } from "@/data/campusGraph";
@@ -43,9 +45,6 @@ const maneuverIcons = {
   arrive: "location",
 } satisfies Record<Maneuver["kind"], ComponentProps<typeof Ionicons>["name"]>;
 
-const entrances = [...campusGraph.nodes.values()].filter(
-  (node) => node.entrance,
-);
 const manualOrigin = `the ${mainCampusEntranceBuildingId} entrance`;
 
 function feet(meters: number) {
@@ -187,7 +186,7 @@ function DestinationGuidance({
       : [];
   const entrance =
     coordinates[coordinates.length - 1] ??
-    entrances.find(
+    campusEntrances.find(
       (node) =>
         node.entrance?.buildingId === building.id &&
         (!avoidStairs || node.entrance.accessible),
@@ -286,15 +285,7 @@ function DestinationGuidance({
             </Marker>
           )}
         </MapView>
-        <Text
-          accessibilityRole="link"
-          style={styles.attribution}
-          onPress={() =>
-            Linking.openURL("https://www.openstreetmap.org/copyright")
-          }
-        >
-          © OpenStreetMap contributors
-        </Text>
+        <MapAttribution />
         {camera.canRecenter && (
           <Pressable
             accessibilityRole="button"
@@ -452,15 +443,6 @@ function DestinationGuidance({
 }
 
 const styles = StyleSheet.create({
-  attribution: {
-    position: "absolute",
-    bottom: 22,
-    left: 8,
-    paddingHorizontal: 4,
-    backgroundColor: colors.white,
-    color: colors.secondaryText,
-    fontSize: 11,
-  },
   stepControls: { flexDirection: "row", gap: 12 },
   stepButton: { flex: 1, width: "auto", minHeight: 44, paddingVertical: 8 },
   selectedStep: { backgroundColor: colors.tint },
