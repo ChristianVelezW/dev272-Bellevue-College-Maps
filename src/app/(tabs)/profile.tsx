@@ -137,6 +137,7 @@ export default function ProfileScreen() {
                         params: {
                           id: place.buildingId,
                           floor: String(place.floor),
+                          roomId: place.roomId,
                         },
                       })
                     }

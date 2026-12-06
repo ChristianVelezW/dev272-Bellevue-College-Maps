@@ -75,6 +75,7 @@ async function renderProfile(ui: React.ReactElement) {
 }
 
 beforeEach(() => {
+  jest.useFakeTimers();
   jest.clearAllMocks();
   (getBuildings as jest.Mock).mockReset();
   (getSavedPlaces as jest.Mock).mockReset();
@@ -95,6 +96,7 @@ afterEach(async () => {
     await queryClient.cancelQueries();
   });
   queryClient.clear();
+  jest.useRealTimers();
 });
 
 describe("Profile Screen", () => {
@@ -187,6 +189,7 @@ describe("Profile Screen", () => {
       params: {
         id: "L",
         floor: "3",
+        roomId: "L-302",
       },
     });
     await fireEvent.press(
