@@ -688,6 +688,7 @@ describe("Secondary Route & Modal Smoke Tests (#19)", () => {
       building_id: "C",
       room_id: null,
       description: "The elevator near the main entrance is out of service.",
+      photo_path: null,
       created_at: "2026-11-29T12:00:00.000Z",
     });
     const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});

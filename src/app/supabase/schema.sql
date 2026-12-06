@@ -45,6 +45,7 @@ create table if not exists public.reports (
   building_id text references public.buildings(id) on delete set null,
   room_id text references public.rooms(id) on delete set null,
   description text not null check (char_length(trim(description)) > 0),
+  photo_path text,
   created_at timestamptz not null default now()
 );
 
@@ -138,3 +139,39 @@ insert into public.saved_places (building_id, room_id, label, location_type, not
   ('D', 'D-101', 'Library Study Spot', 'Study Spot', null),
   ('L', 'L-302', 'Quiet Study', 'Study Spot', null)
 on conflict do nothing;
+
+-- ==========================================
+-- Report Photo Storage
+-- ==========================================
+
+-- Create a private bucket for report photos
+insert into storage.buckets (
+  id,
+  name,
+  public,
+  allowed_mime_types
+)
+values (
+  'report-photos',
+  'report-photos',
+  false,
+  array['image/jpeg', 'image/png', 'image/webp', 'image/heic']
+)
+on conflict (id) do nothing;
+
+-- Allow anonymous users to upload report photos
+drop policy if exists "Allow public upload report photos"
+  on storage.objects;
+
+create policy "Allow public upload report photos"
+  on storage.objects
+  for insert
+  to anon
+  with check (
+    bucket_id = 'report-photos'
+    and (storage.foldername(name))[1] = 'reports'
+  );
+
+-- Remove the old unrestricted deletion policy, if it exists
+drop policy if exists "Allow public delete report photos"
+  on storage.objects;

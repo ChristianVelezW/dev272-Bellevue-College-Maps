@@ -1,5 +1,3 @@
-// Sprint 1 starter types & seed data for Search and Building Detail screens.
-// Safe to expand or connect to a Context/Query layer during data implementation.
 export type BuildingCatergory =
   "Academic" | "Student Services" | "Library" | "Dining";
 
@@ -142,12 +140,20 @@ export type UpdateSavedPlaceInput = {
   label?: string | null;
 };
 
+export type ReportPhoto = {
+  uri: string;
+  mimeType?: string | null;
+  fileName?: string | null;
+  file?: Blob | null;
+};
+
 export type ReportRow = {
   id: string;
   category: ReportCategory;
   building_id: string | null;
   room_id: string | null;
   description: string;
+  photo_path: string | null;
   created_at: string;
 };
 
@@ -157,6 +163,7 @@ export type IssueReport = {
   building_id: string | null;
   room_id: string | null;
   description: string;
+  photo_path: string | null;
   created_at: string;
 };
 
@@ -165,4 +172,5 @@ export type CreateIssueReportInput = {
   building_id: string;
   room_id?: string | null;
   description: string;
+  photo?: ReportPhoto | null;
 };
