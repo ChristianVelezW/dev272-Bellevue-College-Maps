@@ -14,6 +14,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LocationRow } from "../../components/LocationRow";
 import { colors } from "../../constants/colors";
+import { useCampus } from "../../context/CampusContext";
 import { useBuildingQuery } from "../../hooks/useCampusQueries";
 import { CampusBuilding } from "../../types/campus";
 
@@ -172,6 +173,7 @@ function BuildingContent({
 }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { accessibleOnly } = useCampus();
   const [selectedFloor, setSelectedFloor] = useState(
     building.floors.includes(initialFloor ?? 1)
       ? (initialFloor ?? 1)
@@ -181,7 +183,8 @@ function BuildingContent({
     ? selectedFloor
     : building.floors[0];
   const roomsOnFloor = building.rooms.filter(
-    (room) => room.floor === activeFloor,
+    (room) =>
+      room.floor === activeFloor && (!accessibleOnly || room.is_accessible),
   );
   const primaryRoom = roomsOnFloor[0];
   const navigateToRoom = (roomId: string) =>

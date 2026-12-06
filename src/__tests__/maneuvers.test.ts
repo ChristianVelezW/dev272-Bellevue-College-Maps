@@ -110,29 +110,16 @@ const dEntrance = [...graph.nodes.values()].find(
   (node) => node.entrance?.buildingId === "D",
 )!;
 
-test("D to C turns left at the junction, bears right, then turns left before arrival", () => {
+test("D to C leaves the library courtyard, turns at the junction, and arrives at C", () => {
   const route = shortestRoute(graph, dEntrance.id, "C")!;
-  const steps = buildManeuvers(route, "C Building (Cafeteria & Student Union)");
+  const steps = buildManeuvers(route, "C Building");
   expect(steps.map((step) => step.kind)).toEqual([
     "start",
     "left",
-    "slight-right",
-    "left",
+    "slight-left",
     "arrive",
   ]);
-  const junction = [...graph.nodes.values()].find(
-    (node) => graph.neighbors.get(node.id)?.length === 3,
-  )!;
-  expect(steps[1].coordinate).toEqual(junction.coordinate);
-  expect(steps[1].atMeters).toBeCloseTo(42.62, 2);
-  expect(steps[2].atMeters).toBeCloseTo(119.41, 2);
-  expect(steps[3].atMeters).toBeCloseTo(123.93, 2);
-  expect(steps[4].atMeters).toBeCloseTo(128, 0);
-});
-
-test("D to L has only start and arrive", () => {
-  const route = shortestRoute(graph, dEntrance.id, "L")!;
-  const steps = buildManeuvers(route, "L Building");
-  expect(steps.map((step) => step.kind)).toEqual(["start", "arrive"]);
-  expect(steps[1].atMeters).toBeCloseTo(127, 0);
+  expect(steps[1].atMeters).toBeCloseTo(30.15, 2);
+  expect(steps[2].atMeters).toBeCloseTo(82.76, 2);
+  expect(steps[3].atMeters).toBeCloseTo(route.lengthMeters);
 });

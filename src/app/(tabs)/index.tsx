@@ -10,6 +10,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { DirectionsButton } from "../../components/DirectionsButton";
 import { Filter } from "../../components/Filter";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { colors } from "../../constants/colors";
@@ -28,6 +29,7 @@ export default function MapScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [activeFilter, setActiveFilter] = useState<MapFilter>("Library");
+  const [selectedBuildingId, setSelectedBuildingId] = useState("D");
 
   const {
     data: buildings = [],
@@ -36,9 +38,8 @@ export default function MapScreen() {
     refetch,
   } = useBuildingsQuery();
 
-  const building = buildings.find(
-    (item) => item.id.toLowerCase() === "d" || item.code.toLowerCase() === "d",
-  );
+  const building =
+    buildings.find((item) => item.id === selectedBuildingId) ?? buildings[0];
 
   return (
     <View style={styles.container}>
@@ -97,7 +98,7 @@ export default function MapScreen() {
             </Text>
           </View>
         </View>
-      ) : isError ? (
+      ) : isError && !buildings.length ? (
         <View style={styles.buildingCard}>
           <View style={styles.cardHandle} />
           <Text style={styles.buildingName}>Could not load building info</Text>
@@ -114,6 +115,29 @@ export default function MapScreen() {
       ) : building ? (
         <View style={styles.buildingCard}>
           <View style={styles.cardHandle} />
+          {buildings.length > 1 && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.filterRow}
+            >
+              {buildings.map((item) => (
+                <Pressable
+                  key={item.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Select ${item.name}`}
+                  accessibilityState={{ selected: item.id === building.id }}
+                  onPress={() => setSelectedBuildingId(item.id)}
+                  style={[
+                    styles.buildingChoice,
+                    item.id === building.id && styles.selectedBuildingChoice,
+                  ]}
+                >
+                  <Text style={styles.choiceText}>{item.code}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          )}
           <View style={styles.buildingSummary}>
             <View style={styles.buildingTile}>
               <Text style={styles.buildingCode}>{building.code}</Text>
@@ -127,6 +151,7 @@ export default function MapScreen() {
               </Text>
             </View>
           </View>
+          <DirectionsButton buildingId={building.id} name={building.name} />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Details"
@@ -148,7 +173,7 @@ export default function MapScreen() {
       ) : (
         <View style={styles.buildingCard}>
           <View style={styles.cardHandle} />
-          <Text style={styles.buildingName}>Building D unavailable</Text>
+          <Text style={styles.buildingName}>No buildings available</Text>
           <Text style={styles.buildingSubtitle}>
             No building details are listed right now. Search to browse campus
             locations.
@@ -160,6 +185,20 @@ export default function MapScreen() {
 }
 
 const styles = StyleSheet.create({
+  buildingChoice: {
+    minHeight: 44,
+    minWidth: 44,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: colors.tintBorder,
+  },
+  selectedBuildingChoice: {
+    backgroundColor: colors.tint,
+    borderColor: colors.brand,
+  },
+  choiceText: { fontWeight: "600", color: colors.brand },
   container: {
     flex: 1,
   },
