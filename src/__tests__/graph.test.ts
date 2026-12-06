@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { shortestRoute } from "@/utils/routing";
 import campusPaths from "@/data/campus-paths.json";
 import { buildGraph, type CampusPathCollection } from "@/utils/graph";
 
@@ -32,22 +35,92 @@ const junction = [-122, 47.0001];
 const nearJunction = [-122, 47.00012];
 const end = [-122, 47.0002];
 
-test("every seeded building has an entrance connected to a campus walkway", () => {
+test("every catalog building and mapped building is reachable from D with either stairs setting", () => {
   const { graph, problems } = buildGraph(campusPaths);
   expect(problems).toEqual([]);
   const entrances = [...graph.nodes.values()].filter((node) => node.entrance);
-  expect(new Set(entrances.map((node) => node.entrance!.buildingId))).toEqual(
-    new Set(["C", "D", "L", "N", "R"]),
+  const buildings = new Set(entrances.map((node) => node.entrance!.buildingId));
+  expect([...buildings]).toEqual(
+    expect.arrayContaining([
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "G",
+      "H",
+      "K",
+      "L",
+      "M",
+      "N",
+      "Q",
+      "R",
+      "S",
+      "T",
+      "U",
+    ]),
   );
-  for (const { id } of entrances) {
-    expect(graph.neighbors.get(id)!.length).toBeGreaterThan(0);
+  const sql = readFileSync(
+    resolve(__dirname, "../app/supabase/schema.sql"),
+    "utf8",
+  );
+  const inserts = [
+    ...sql.matchAll(
+      /insert\s+into\s+public\.buildings\s*\(\s*id\b[^;]+?values\b([^;]+?)(?:on\s+conflict|;)/gi,
+    ),
+  ];
+  const seeded = inserts.flatMap(([, rows]) =>
+    [...rows.matchAll(/\(\s*'([^']+)'\s*,/g)].map(([, id]) => id),
+  );
+  expect(seeded.length).toBeGreaterThan(0);
+  for (const id of seeded) expect(buildings.has(id)).toBe(true);
+  const origin = entrances.find(
+    (node) => node.entrance?.buildingId === "D" && node.entrance.accessible,
+  )!;
+  for (const id of buildings) {
+    for (const avoidStairs of [false, true]) {
+      const route = shortestRoute(graph, origin.id, id, avoidStairs)!;
+      expect(route).not.toBeNull();
+      const door = graph.nodes.get(
+        route.nodeIds[route.nodeIds.length - 1],
+      )!.entrance!;
+      expect(door.buildingId).toBe(id);
+      if (avoidStairs) {
+        expect(door.accessible).toBe(true);
+        route.nodeIds.slice(1).forEach((next, i) => {
+          expect(
+            graph.neighbors
+              .get(route.nodeIds[i])!
+              .some(({ nodeId, edge }) => nodeId === next && !edge.stairs),
+          ).toBe(true);
+        });
+      }
+    }
   }
 });
 
-test("lines meeting within 3 m share a node and connect in both directions", () => {
+test("distinct nearby vertices and crossing lines do not create a shortcut", () => {
+  const { graph } = build(
+    line([start, junction], false),
+    line([nearJunction, end], false),
+    door(end, "T"),
+    line(
+      [
+        [-122.0001, 47.00005],
+        [-121.9999, 47.00005],
+      ],
+      false,
+    ),
+  );
+  expect(graph.nodes.size).toBe(6);
+  expect(shortestRoute(graph, 0, "T")).toBeNull();
+  expect(shortestRoute(graph, 4, "T")).toBeNull();
+});
+
+test("lines sharing a vertex connect in both directions", () => {
   const { graph, problems } = build(
     line([start, junction], false),
-    line([nearJunction, end], true),
+    line([junction, end], true),
   );
 
   expect(problems).toEqual([]);
@@ -79,14 +152,14 @@ test("lines meeting within 3 m share a node and connect in both directions", () 
 });
 
 test("consecutive points merged into one node do not create a self-loop", () => {
-  const { graph } = build(line([junction, nearJunction], false));
+  const { graph } = build(line([junction, junction], false));
   expect(graph.nodes.size).toBe(1);
   expect(graph.neighbors.get(0)).toEqual([]);
 });
 
-test("a door attaches to a nearby node even when the door appears first", () => {
+test("a door attaches to its walkway vertex even when the door appears first", () => {
   const { graph, problems } = build(
-    door(nearJunction, "D", false),
+    door(junction, "D", false),
     line([start, junction], false),
   );
   expect(problems).toEqual([]);
@@ -102,7 +175,9 @@ test("a door 50 m from the walkway is reported without creating a node", () => {
     line([start, junction], false),
     door([-122, 47.00055], "L"),
   );
-  expect(problems).toEqual([expect.stringMatching(/Entrance L.*within 3 m/)]);
+  expect(problems).toEqual([
+    expect.stringMatching(/Entrance L.*walkway vertex/),
+  ]);
   expect(graph.nodes.size).toBe(2);
   expect([...graph.nodes.values()].every((node) => !node.entrance)).toBe(true);
 });

@@ -98,7 +98,7 @@ export default function MapScreen() {
             </Text>
           </View>
         </View>
-      ) : isError ? (
+      ) : isError && !buildings.length ? (
         <View style={styles.buildingCard}>
           <View style={styles.cardHandle} />
           <Text style={styles.buildingName}>Could not load building info</Text>

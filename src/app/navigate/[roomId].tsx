@@ -80,7 +80,7 @@ export default function NavigationScreen() {
   }>();
   const toBuilding = target === "building";
   const router = useRouter();
-  const { avoidStairs } = useCampus();
+  const { avoidStairs, accessibleOnly } = useCampus();
   const {
     data: buildings = [],
     isLoading,
@@ -112,7 +112,10 @@ export default function NavigationScreen() {
         }}
       />
       {destination ? (
-        <DestinationGuidance {...destination} avoidStairs={avoidStairs} />
+        <DestinationGuidance
+          {...destination}
+          avoidStairs={avoidStairs || accessibleOnly}
+        />
       ) : (
         <View style={styles.fallback}>
           {isLoading && <ActivityIndicator color={colors.brand} />}

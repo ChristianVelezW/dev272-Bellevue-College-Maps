@@ -1,5 +1,6 @@
 import { getBuildingById, getBuildings } from "@/api/building";
 import BuildingDetailScreen from "@/app/building/[id]";
+import * as campusPreferences from "@/context/CampusContext";
 import { CampusProvider } from "@/context/CampusContext";
 import type { CampusBuilding } from "@/types/campus";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -299,4 +300,23 @@ test("supports pull-to-refresh on building details", async () => {
   await waitFor(() => {
     expect(getBuildingById).toHaveBeenCalledTimes(1);
   });
+});
+
+test("the global accessibility preference filters rooms in building details", async () => {
+  const preferences = jest
+    .spyOn(campusPreferences, "useCampus")
+    .mockReturnValue({
+      accessibleOnly: true,
+      avoidStairs: false,
+      setAccessibleOnly: jest.fn(),
+      setAvoidStairs: jest.fn(),
+    });
+  try {
+    await renderDetail(<BuildingDetailScreen />);
+    await fireEvent.press(await screen.findByRole("tab", { name: "Floor 2" }));
+    expect(await screen.findByText("L-201 · Classroom")).toBeOnTheScreen();
+    expect(screen.queryByText(/L-225/)).toBeNull();
+  } finally {
+    preferences.mockRestore();
+  }
 });

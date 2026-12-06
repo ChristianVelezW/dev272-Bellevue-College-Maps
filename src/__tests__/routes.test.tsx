@@ -1,3 +1,9 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import {
+  createCampusQueryClient,
+  restoreCampusCatalog,
+} from "@/lib/campusQueryClient";
+import { campusKeys } from "@/hooks/useCampusQueries";
 import { getBuildings } from "@/api/building";
 import { createIssueReport } from "@/api/reports";
 import { colors } from "@/constants/colors";
@@ -25,6 +31,7 @@ const mockBack = jest.fn();
 let mockRoomId: string | string[] = "C-102";
 let mockTarget: string | undefined;
 let mockAvoidStairs = false;
+let mockAccessibleOnly = false;
 
 const mockBuildings: CampusBuilding[] = [
   {
@@ -71,9 +78,16 @@ const mockBuildings: CampusBuilding[] = [
   },
 ];
 
+jest.mock("@react-native-async-storage/async-storage", () =>
+  jest.requireActual(
+    "@react-native-async-storage/async-storage/jest/async-storage-mock",
+  ),
+);
+
 jest.mock("@/context/CampusContext", () => ({
   useCampus: () => ({
     avoidStairs: mockAvoidStairs,
+    accessibleOnly: mockAccessibleOnly,
   }),
 }));
 
@@ -167,6 +181,7 @@ beforeEach(() => {
   mockRoomId = "C-102";
   mockTarget = undefined;
   mockAvoidStairs = false;
+  mockAccessibleOnly = false;
   mockGuidance.mockReturnValue(guiding);
   jest.mocked(getBuildings).mockResolvedValue(mockBuildings);
   jest.mocked(createIssueReport).mockReset();
@@ -192,6 +207,53 @@ async function renderWithQueryClient(component: React.ReactElement) {
 }
 
 describe("Secondary Route & Modal Smoke Tests (#19)", () => {
+  test("opens a saved room after a cold start and a failed catalog refresh", async () => {
+    await AsyncStorage.clear();
+    const online = createCampusQueryClient();
+    await online.fetchQuery({
+      queryKey: campusKeys.buildings,
+      queryFn: getBuildings,
+    });
+    online.clear();
+    const offline = createCampusQueryClient();
+    offline.setDefaultOptions({ queries: { retry: false, gcTime: 0 } });
+    await restoreCampusCatalog(offline);
+    mockRoomId = "room-key";
+    jest.mocked(getBuildings).mockRejectedValue(new Error("Offline"));
+    await render(
+      <QueryClientProvider client={offline}>
+        <NavigationScreen />
+      </QueryClientProvider>,
+    );
+    await waitFor(() =>
+      expect(offline.getQueryState(campusKeys.buildings)?.status).toBe("error"),
+    );
+    expect(screen.getByText("DIRECTIONS")).toBeOnTheScreen();
+    expect(mockGuidance).toHaveBeenCalledWith(
+      campusGraph,
+      "C",
+      "Student Union",
+      false,
+    );
+  });
+
+  test.each(["{", '[{"id":"C"}]'])(
+    "a damaged offline catalog allows a fresh fetch",
+    async (value) => {
+      jest.mocked(AsyncStorage.getItem).mockResolvedValueOnce(value);
+      const fresh = createCampusQueryClient();
+      await restoreCampusCatalog(fresh);
+      expect(fresh.getQueryData(campusKeys.buildings)).toBeUndefined();
+      expect(
+        await fresh.fetchQuery({
+          queryKey: campusKeys.buildings,
+          queryFn: getBuildings,
+        }),
+      ).toEqual(mockBuildings);
+      fresh.clear();
+    },
+  );
+
   test("NavigationScreen shows loading state while buildings are loading", async () => {
     jest
       .mocked(getBuildings)
@@ -229,8 +291,8 @@ describe("Secondary Route & Modal Smoke Tests (#19)", () => {
     );
     const card = within(screen.getByTestId("turn-card"));
     expect(card.getByText("Turn left")).toBeOnTheScreen();
-    expect(card.getByText("119 ft")).toBeOnTheScreen();
-    expect(screen.getByText("2 min · 401 ft")).toBeOnTheScreen();
+    expect(card.getByText("49 ft")).toBeOnTheScreen();
+    expect(screen.getByText("1 min · 254 ft")).toBeOnTheScreen();
     expect(screen.getByText("Head toward Student Union")).toBeOnTheScreen();
     expect(screen.getByTestId("guidance-map").props.showsUserLocation).toBe(
       true,
@@ -262,6 +324,18 @@ describe("Secondary Route & Modal Smoke Tests (#19)", () => {
   test("room IDs and the step-free preference reach guidance", async () => {
     mockRoomId = ["room-key"];
     mockAvoidStairs = true;
+    await renderWithQueryClient(<NavigationScreen />);
+    expect(await screen.findByText("No stairs")).toBeOnTheScreen();
+    expect(mockGuidance).toHaveBeenCalledWith(
+      campusGraph,
+      "C",
+      "Student Union",
+      true,
+    );
+  });
+
+  test("Accessible Routes Only uses the step-free graph even with Avoid Stairs off", async () => {
+    mockAccessibleOnly = true;
     await renderWithQueryClient(<NavigationScreen />);
     expect(await screen.findByText("No stairs")).toBeOnTheScreen();
     expect(mockGuidance).toHaveBeenCalledWith(
@@ -353,6 +427,20 @@ describe("Secondary Route & Modal Smoke Tests (#19)", () => {
       expect(screen.getByTestId("guidance-map").props.showsUserLocation).toBe(
         false,
       );
+  });
+
+  test("a disconnected destination explains that no walking route exists with stairs allowed", async () => {
+    mockGuidance.mockReturnValue({
+      ...guiding,
+      route: null,
+      maneuvers: [],
+      progress: null,
+      status: "no-route",
+    });
+    await renderWithQueryClient(<NavigationScreen />);
+    expect(
+      await screen.findByText("No walking route to this building."),
+    ).toBeOnTheScreen();
   });
 
   test("manual directions draw the full route and step forward and back without GPS", async () => {
@@ -451,8 +539,8 @@ describe("Secondary Route & Modal Smoke Tests (#19)", () => {
     const { mockCamera } = jest.requireMock("react-native-maps");
     const start = route.coordinates[0];
     const nearStart = {
-      latitude: (start.latitude + midpoint.latitude) / 2,
-      longitude: (start.longitude + midpoint.longitude) / 2,
+      latitude: start.latitude + (midpoint.latitude - start.latitude) / 5,
+      longitude: start.longitude + (midpoint.longitude - start.longitude) / 5,
     };
     function fix(position: typeof start) {
       mockGuidance.mockReturnValue({

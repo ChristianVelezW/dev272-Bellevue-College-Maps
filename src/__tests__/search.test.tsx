@@ -1,5 +1,6 @@
 import { getBuildings } from "@/api/building";
 import SearchScreen from "@/app/(tabs)/search";
+import * as campusPreferences from "@/context/CampusContext";
 import { CampusProvider } from "@/context/CampusContext";
 import type { CampusBuilding } from "@/types/campus";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -232,4 +233,22 @@ test("refreshes buildings and rooms on pull-to-refresh", async () => {
   await waitFor(() => {
     expect(getBuildings).toHaveBeenCalledTimes(1);
   });
+});
+
+test("the global accessibility preference filters rooms in search", async () => {
+  const preferences = jest
+    .spyOn(campusPreferences, "useCampus")
+    .mockReturnValue({
+      accessibleOnly: true,
+      avoidStairs: false,
+      setAccessibleOnly: jest.fn(),
+      setAvoidStairs: jest.fn(),
+    });
+  try {
+    await renderSearch(<SearchScreen />);
+    expect(await screen.findByText("L-201")).toBeOnTheScreen();
+    expect(screen.queryByText(/L-225/)).toBeNull();
+  } finally {
+    preferences.mockRestore();
+  }
 });

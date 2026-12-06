@@ -17,6 +17,7 @@ import { Filter } from "../../components/Filter";
 import { LocationRow } from "../../components/LocationRow";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { colors } from "../../constants/colors";
+import { useCampus } from "../../context/CampusContext";
 import { useBuildingsQuery } from "../../hooks/useCampusQueries";
 import { CampusBuilding, CampusRoom } from "../../types/campus";
 
@@ -49,6 +50,7 @@ const FILTER_OPTIONS: FilterOption[] = [
 export default function SearchScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { accessibleOnly } = useCampus();
   const inputRef = useRef<TextInput>(null);
   const [query, setQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<FilterOption>("All");
@@ -104,7 +106,8 @@ export default function SearchScreen() {
               building.name.toLowerCase().includes(normalizedQuery);
 
             const matchesAccessible =
-              activeFilter !== "Accessible" || room.is_accessible;
+              (!accessibleOnly && activeFilter !== "Accessible") ||
+              room.is_accessible;
 
             return matchesText && matchesAccessible;
           })
@@ -115,7 +118,7 @@ export default function SearchScreen() {
             buildingName: building.name,
           })),
       ),
-    [buildings, normalizedQuery, activeFilter],
+    [buildings, normalizedQuery, activeFilter, accessibleOnly],
   );
 
   const showRooms =
