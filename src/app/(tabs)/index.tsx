@@ -1,3 +1,4 @@
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -17,7 +18,10 @@ import { DirectionsButton } from "../../components/DirectionsButton";
 import { Filter } from "../../components/Filter";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { colors } from "../../constants/colors";
-import { useBuildingsQuery } from "../../hooks/useCampusQueries";
+import { campusKeys, useBuildingsQuery } from "../../hooks/useCampusQueries";
+import { useQueryClient } from "@tanstack/react-query";
+
+export { ErrorFallback as ErrorBoundary } from "@/components/ErrorBoundary";
 
 type MapFilter = "Library" | "Food" | "Restrooms" | "Parking";
 
@@ -29,6 +33,19 @@ const MAP_FILTER_OPTIONS: MapFilter[] = [
 ];
 
 export default function MapScreen() {
+  const queryClient = useQueryClient();
+
+  return (
+    <ErrorBoundary
+      onReset={() => {
+        void queryClient.resetQueries({ queryKey: campusKeys.buildings });
+      }}
+    >
+      <MapScreenContent />
+    </ErrorBoundary>
+  );
+}
+function MapScreenContent() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const mapRef = useRef<MapView>(null);
@@ -93,7 +110,6 @@ export default function MapScreen() {
             Search building or room
           </Text>
         </Pressable>
-
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}

@@ -1,3 +1,4 @@
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { createSavedPlace } from "@/api/savedPlaces";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { colors } from "@/constants/colors";
@@ -19,6 +20,8 @@ import {
 } from "react-native";
 import { Dropdown } from "react-native-element-dropdown";
 
+export { ErrorFallback as ErrorBoundary } from "@/components/ErrorBoundary";
+
 const locationTypes: LocationType[] = [
   "Study Spot",
   "Classroom",
@@ -35,6 +38,20 @@ const initialErrors = {
 };
 
 export default function SavePlace() {
+  const queryClient = useQueryClient();
+
+  return (
+    <ErrorBoundary
+      onReset={() => {
+        void queryClient.resetQueries({ queryKey: campusKeys.buildings });
+      }}
+    >
+      <SavePlaceContent />
+    </ErrorBoundary>
+  );
+}
+
+function SavePlaceContent() {
   const queryClient = useQueryClient();
   const [buildingId, setBuildingId] = useState("");
   const [roomId, setRoomId] = useState("");
@@ -171,13 +188,10 @@ export default function SavePlace() {
         keyboardDismissMode="on-drag"
       >
         {Platform.OS === "ios" && <View style={styles.dragIndicator} />}
-
         <Text style={styles.title}>Save a Place</Text>
-
         {/* Building */}
         <View style={styles.section}>
           <Text style={styles.label}>Building *</Text>
-
           {buildingsLoading ? (
             <Text style={styles.helperText}>Loading buildings...</Text>
           ) : buildingsError ? (
@@ -206,16 +220,13 @@ export default function SavePlace() {
               onChange={(item) => handleBuildingChange(item.value)}
             />
           )}
-
           {errors.buildingId ? (
             <Text style={styles.fieldError}>{errors.buildingId}</Text>
           ) : null}
         </View>
-
         {/* Optional Room */}
         <View style={styles.section}>
           <Text style={styles.label}>Room (Optional)</Text>
-
           <Dropdown
             style={[
               styles.dropdown,
@@ -241,7 +252,6 @@ export default function SavePlace() {
             }
             onChange={(item) => setRoomId(item.value)}
           />
-
           {selectedBuilding && (
             <Text style={styles.helperText}>
               {availableRooms.length} rooms available in {""}
@@ -249,11 +259,9 @@ export default function SavePlace() {
             </Text>
           )}
         </View>
-
         {/* Location Name */}
         <View style={styles.section}>
           <Text style={styles.label}>Location Name *</Text>
-
           <TextInput
             style={[styles.input, errors.locationName && styles.errorInput]}
             placeholder="Ex: Quiet Study Area"
@@ -261,24 +269,19 @@ export default function SavePlace() {
             value={locationName}
             onChangeText={(text) => {
               setLocationName(text);
-
               if (text.trim() && text.length <= 60) {
                 clearError("locationName");
               }
             }}
           />
-
           {errors.locationName ? (
             <Text style={styles.fieldError}>{errors.locationName}</Text>
           ) : null}
-
           <Text style={styles.characterCount}>{locationName.length}/60</Text>
         </View>
-
         {/* Location Type */}
         <View style={styles.section}>
           <Text style={styles.label}>Location Type *</Text>
-
           <View style={styles.chipContainer}>
             {locationTypes.map((type) => (
               <Pressable
@@ -307,16 +310,13 @@ export default function SavePlace() {
               </Pressable>
             ))}
           </View>
-
           {errors.locationType ? (
             <Text style={styles.fieldError}>{errors.locationType}</Text>
           ) : null}
         </View>
-
         {/* Notes */}
         <View style={styles.section}>
           <Text style={styles.label}>Notes (Optional)</Text>
-
           <TextInput
             style={[
               styles.input,
@@ -328,7 +328,6 @@ export default function SavePlace() {
             value={notes}
             onChangeText={(text) => {
               setNotes(text);
-
               if (text.trim().length <= 250) {
                 clearError("notes");
               }
@@ -336,14 +335,11 @@ export default function SavePlace() {
             multiline
             textAlignVertical="top"
           />
-
           {errors.notes ? (
             <Text style={styles.fieldError}>{errors.notes}</Text>
           ) : null}
-
           <Text style={styles.characterCount}>{notes.length}/250</Text>
         </View>
-
         {/* API Error */}
         {mutation.isError && (
           <Text style={styles.errorText}>
@@ -351,7 +347,6 @@ export default function SavePlace() {
               "Unable to save your location. Please try again."}
           </Text>
         )}
-
         {/* Buttons */}
         <PrimaryButton
           label="Save Place"
@@ -365,7 +360,6 @@ export default function SavePlace() {
             buildings.length === 0
           }
         />
-
         <PrimaryButton
           label="Cancel"
           variant="secondary"

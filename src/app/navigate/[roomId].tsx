@@ -1,4 +1,5 @@
 import { MapAttribution } from "@/components/MapAttribution";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { colors } from "@/constants/colors";
 import { useCampus } from "@/context/CampusContext";
@@ -8,7 +9,8 @@ import {
   campusWalkways,
   mainCampusEntranceBuildingId,
 } from "@/data/campusGraph";
-import { useBuildingsQuery } from "@/hooks/useCampusQueries";
+import { campusKeys, useBuildingsQuery } from "@/hooks/useCampusQueries";
+import { useQueryClient } from "@tanstack/react-query";
 import { useGuidance } from "@/hooks/useGuidance";
 import { useGuidanceCamera } from "@/hooks/useGuidanceCamera";
 import type {
@@ -33,6 +35,8 @@ import {
 } from "react-native";
 import MapView, { Marker, Polyline } from "react-native-maps";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+export { ErrorFallback as ErrorBoundary } from "@/components/ErrorBoundary";
 
 const maneuverIcons = {
   start: "arrow-up",
@@ -75,9 +79,44 @@ function findDestination(
 export default function NavigationScreen() {
   const { roomId, target } = useLocalSearchParams<{
     roomId?: string | string[];
-    target?: string;
+    target?: string | string[];
   }>();
-  const toBuilding = target === "building";
+  const queryClient = useQueryClient();
+
+  return (
+    <View style={styles.container}>
+      <Stack.Screen
+        options={{
+          title: "Directions",
+          headerTitleAlign: "center",
+          headerTitleStyle: {
+            color: colors.text,
+            fontSize: 18,
+            fontWeight: "600",
+          },
+          headerStyle: { backgroundColor: colors.white },
+          headerShadowVisible: false,
+          headerTintColor: colors.brand,
+        }}
+      />
+      <ErrorBoundary
+        onReset={() => {
+          void queryClient.resetQueries({ queryKey: campusKeys.buildings });
+        }}
+      >
+        <NavigationScreenContent roomId={roomId} target={target} />
+      </ErrorBoundary>
+    </View>
+  );
+}
+
+function NavigationScreenContent({
+  roomId,
+  target,
+}: {
+  roomId?: string | string[];
+  target?: string | string[];
+}) {
   const router = useRouter();
   const { avoidStairs, accessibleOnly } = useCampus();
   const {
@@ -86,6 +125,8 @@ export default function NavigationScreen() {
     isError,
     refetch,
   } = useBuildingsQuery();
+  const toBuilding =
+    (Array.isArray(target) ? target[0] : target) === "building";
   const destination = findDestination(
     buildings,
     Array.isArray(roomId) ? roomId[0] : roomId,
@@ -93,7 +134,7 @@ export default function NavigationScreen() {
   );
 
   return (
-    <View style={styles.container}>
+    <>
       <Stack.Screen
         options={{
           title: destination
@@ -136,7 +177,7 @@ export default function NavigationScreen() {
             ))}
         </View>
       )}
-    </View>
+    </>
   );
 }
 

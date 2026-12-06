@@ -1,3 +1,4 @@
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { getBuildings } from "@/api/building";
 import { createIssueReport } from "@/api/reports";
 import { Filter } from "@/components/Filter";
@@ -9,6 +10,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
 import { useState } from "react";
+import { campusKeys } from "@/hooks/useCampusQueries";
 import {
   Alert,
   Image,
@@ -23,6 +25,8 @@ import {
 } from "react-native";
 import { Dropdown } from "react-native-element-dropdown";
 
+export { ErrorFallback as ErrorBoundary } from "@/components/ErrorBoundary";
+
 const REPORT_FILTER: ReportCategory[] = [
   "Bug",
   "Feature Request",
@@ -31,6 +35,20 @@ const REPORT_FILTER: ReportCategory[] = [
 ];
 
 export default function ReportIssue() {
+  const queryClient = useQueryClient();
+
+  return (
+    <ErrorBoundary
+      onReset={() => {
+        void queryClient.resetQueries({ queryKey: campusKeys.buildings });
+      }}
+    >
+      <ReportIssueContent />
+    </ErrorBoundary>
+  );
+}
+
+function ReportIssueContent() {
   const queryClient = useQueryClient();
   const [activeFilter, setActiveFilter] = useState<ReportCategory | "">("");
   const [buildingId, setBuildingId] = useState("");
@@ -197,7 +215,6 @@ export default function ReportIssue() {
           Wrong room, closed entrance, or broken elevator?{"\n"}
           Tell us so that the map stays accurate.
         </Text>
-
         {/* Issue Type */}
         <View style={styles.section}>
           <Text style={styles.label}>Issue Type *</Text>
@@ -221,7 +238,6 @@ export default function ReportIssue() {
             <Text style={styles.fieldError}>{errors.category}</Text>
           ) : null}
         </View>
-
         {/* Building */}
         <View style={styles.section}>
           <Text style={styles.label}>Building *</Text>
@@ -255,7 +271,6 @@ export default function ReportIssue() {
             <Text style={styles.fieldError}>{errors.buildingId}</Text>
           ) : null}
         </View>
-
         {/* Optional Room */}
         <View style={styles.section}>
           <Text style={styles.label}>Room (Optional)</Text>
@@ -281,7 +296,6 @@ export default function ReportIssue() {
             </Text>
           )}
         </View>
-
         {/* Description */}
         <View style={styles.section}>
           <Text style={styles.label}>Description *</Text>
@@ -296,9 +310,7 @@ export default function ReportIssue() {
             value={description}
             onChangeText={(text) => {
               setDescription(text);
-
               const length = text.trim().length;
-
               setErrors((previous) => {
                 if (!previous.description) return previous;
                 return {
@@ -320,7 +332,6 @@ export default function ReportIssue() {
           ) : null}
           <Text style={styles.characterCount}>{description.length}/300</Text>
         </View>
-
         {/* Add Photo Section */}
         <View style={styles.section}>
           <Text style={styles.label}>Photo (Optional)</Text>
@@ -373,7 +384,6 @@ export default function ReportIssue() {
             Attach a photo to help clarify the issue
           </Text>
         </View>
-
         {/* Submission Error */}
         {mutation.isError && (
           <Text style={styles.errorText}>
@@ -381,7 +391,6 @@ export default function ReportIssue() {
               "Unable to submit your report. Please try again."}
           </Text>
         )}
-
         {/* Buttons */}
         <PrimaryButton
           label="Submit Report"

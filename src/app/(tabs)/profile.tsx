@@ -1,3 +1,4 @@
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { DirectionsButton } from "@/components/DirectionsButton";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -15,13 +16,30 @@ import {
 import { colors } from "../../constants/colors";
 import { useCampus } from "../../context/CampusContext";
 import {
+  campusKeys,
   useBuildingsQuery,
   useSavedPlacesQuery,
 } from "../../hooks/useCampusQueries";
+import { useQueryClient } from "@tanstack/react-query";
+
+export { ErrorFallback as ErrorBoundary } from "@/components/ErrorBoundary";
 
 export default function ProfileScreen() {
-  const router = useRouter();
+  const queryClient = useQueryClient();
 
+  return (
+    <ErrorBoundary
+      onReset={() => {
+        void queryClient.resetQueries({ queryKey: campusKeys.buildings });
+        void queryClient.resetQueries({ queryKey: campusKeys.savedPlaces });
+      }}
+    >
+      <ProfileScreenContent />
+    </ErrorBoundary>
+  );
+}
+function ProfileScreenContent() {
+  const router = useRouter();
   const { accessibleOnly, setAccessibleOnly, avoidStairs, setAvoidStairs } =
     useCampus();
 

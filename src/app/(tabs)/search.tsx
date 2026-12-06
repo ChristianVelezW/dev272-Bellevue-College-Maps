@@ -1,3 +1,5 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -18,8 +20,10 @@ import { LocationRow } from "../../components/LocationRow";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { colors } from "../../constants/colors";
 import { useCampus } from "../../context/CampusContext";
-import { useBuildingsQuery } from "../../hooks/useCampusQueries";
 import { CampusBuilding, CampusRoom } from "../../types/campus";
+import { campusKeys, useBuildingsQuery } from "../../hooks/useCampusQueries";
+
+export { ErrorFallback as ErrorBoundary } from "@/components/ErrorBoundary";
 
 type FilterOption = "All" | "Buildings" | "Rooms" | "Accessible";
 
@@ -48,6 +52,20 @@ const FILTER_OPTIONS: FilterOption[] = [
 ];
 
 export default function SearchScreen() {
+  const queryClient = useQueryClient();
+
+  return (
+    <ErrorBoundary
+      onReset={() => {
+        void queryClient.resetQueries({ queryKey: campusKeys.buildings });
+      }}
+    >
+      <SearchScreenContent />
+    </ErrorBoundary>
+  );
+}
+
+function SearchScreenContent() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { accessibleOnly } = useCampus();
@@ -411,21 +429,18 @@ export default function SearchScreen() {
                   ) : null}
                 </View>
               );
-
             case "header":
               return (
                 <Text style={[styles.sectionTitle, styles.listHeaderItem]}>
                   {item.title}
                 </Text>
               );
-
             case "empty":
               return (
                 <Text style={[styles.emptyText, styles.listRowItem]}>
                   {item.message}
                 </Text>
               );
-
             case "room":
               return (
                 <View style={[styles.listRowItem, styles.resultRow]}>
@@ -456,7 +471,6 @@ export default function SearchScreen() {
                   />
                 </View>
               );
-
             case "building":
               return (
                 <View style={[styles.listRowItem, styles.resultRow]}>

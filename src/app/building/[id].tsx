@@ -1,6 +1,8 @@
 import { BuildingMapHeader } from "@/components/BuildingMapHeader";
 import { FloorDiagram } from "@/components/FloorDiagram";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { PrimaryButton } from "@/components/PrimaryButton";
+import { useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
@@ -17,8 +19,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LocationRow } from "../../components/LocationRow";
 import { colors } from "../../constants/colors";
 import { useCampus } from "../../context/CampusContext";
-import { useBuildingQuery } from "../../hooks/useCampusQueries";
+import { campusKeys, useBuildingQuery } from "../../hooks/useCampusQueries";
 import { CampusBuilding } from "../../types/campus";
+
+export { ErrorFallback as ErrorBoundary } from "@/components/ErrorBoundary";
 
 export default function BuildingDetailScreen() {
   const { id, floor, roomId } = useLocalSearchParams<{
@@ -27,18 +31,10 @@ export default function BuildingDetailScreen() {
     roomId?: string | string[];
   }>();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const buildingId = Array.isArray(id) ? id[0] : id;
-
   const requestedRoomId = Array.isArray(roomId) ? roomId[0] : roomId;
   const requestedFloor = Array.isArray(floor) ? floor[0] : floor;
-
-  const {
-    data: building,
-    isLoading,
-    isError,
-    refetch,
-    isRefetching,
-  } = useBuildingQuery(buildingId);
 
   const goBack = () => {
     if (router.canGoBack()) {
@@ -82,63 +78,107 @@ export default function BuildingDetailScreen() {
           ),
         }}
       />
-      {isLoading && !building ? (
-        <View style={styles.fallbackContainer}>
-          <ActivityIndicator size="large" color={colors.brand} />
-          <Text style={[styles.subtitle, styles.fallbackText]}>
-            Loading building details...
-          </Text>
-        </View>
-      ) : isError && !building ? (
-        <View style={styles.fallbackContainer}>
-          <View style={styles.letterBadge}>
-            <Text style={styles.letter}>!</Text>
-          </View>
-          <Text style={styles.title}>Could not load building</Text>
-          <Text style={[styles.subtitle, styles.fallbackText]}>
-            We couldn’t load this campus building. Check your connection and try
-            again.
-          </Text>
-          <PrimaryButton
-            label="Retry"
-            accessibilityLabel="Retry loading building details"
-            iconName="refresh"
-            onPress={() => refetch()}
-            style={styles.fallbackButton}
-          />
-        </View>
-      ) : building ? (
-        <BuildingContent
-          key={`${building.id}-${requestedFloor}-${requestedRoomId}`}
-          building={building}
-          initialFloor={requestedFloor ? Number(requestedFloor) : undefined}
+      <ErrorBoundary
+        onReset={() => {
+          void queryClient.resetQueries({
+            queryKey: campusKeys.building(buildingId ?? ""),
+          });
+        }}
+      >
+        <BuildingDetailScreenContent
+          buildingId={buildingId}
+          requestedFloor={requestedFloor}
           requestedRoomId={requestedRoomId}
-          isRefreshing={isRefetching && !isLoading}
-          onRefresh={() => {
-            void refetch();
-          }}
         />
-      ) : (
-        <View style={styles.fallbackContainer}>
-          <View style={styles.letterBadge}>
-            <Text style={styles.letter}>?</Text>
-          </View>
-          <Text style={styles.title}>Building not found</Text>
-          <Text style={[styles.subtitle, styles.fallbackText]}>
-            We couldn’t find this campus building. Go back to Search to find a
-            building or room.
-          </Text>
-          <PrimaryButton
-            label={"Back to Search"}
-            onPress={() => router.replace("/search")}
-            style={styles.fallbackButton}
-          />
-        </View>
-      )}
+      </ErrorBoundary>
     </View>
   );
 }
 
+function BuildingDetailScreenContent({
+  buildingId,
+  requestedFloor,
+  requestedRoomId,
+}: {
+  buildingId?: string;
+  requestedFloor?: string;
+  requestedRoomId?: string;
+}) {
+  const router = useRouter();
+  const {
+    data: building,
+    isLoading,
+    isError,
+    refetch,
+    isRefetching,
+  } = useBuildingQuery(buildingId);
+
+  if (isLoading && !building) {
+    return (
+      <View style={styles.fallbackContainer}>
+        <ActivityIndicator size="large" color={colors.brand} />
+        <Text style={[styles.subtitle, styles.fallbackText]}>
+          Loading building details...
+        </Text>
+      </View>
+    );
+  }
+
+  if (isError && !building) {
+    return (
+      <View style={styles.fallbackContainer}>
+        <View style={styles.letterBadge}>
+          <Text style={styles.letter}>!</Text>
+        </View>
+        <Text style={styles.title}>Could not load building</Text>
+        <Text style={[styles.subtitle, styles.fallbackText]}>
+          We couldn’t load this campus building. Check your connection and try
+          again.
+        </Text>
+        <PrimaryButton
+          label="Retry"
+          accessibilityLabel="Retry loading building details"
+          iconName="refresh"
+          onPress={() => refetch()}
+          style={styles.fallbackButton}
+        />
+      </View>
+    );
+  }
+
+  if (building) {
+    return (
+      <BuildingContent
+        key={`${building.id}-${requestedFloor}-${requestedRoomId}`}
+        building={building}
+        initialFloor={requestedFloor ? Number(requestedFloor) : undefined}
+        requestedRoomId={requestedRoomId}
+        isRefreshing={isRefetching && !isLoading}
+        onRefresh={() => {
+          void refetch();
+        }}
+      />
+    );
+  }
+
+  return (
+    <View style={styles.fallbackContainer}>
+      <View style={styles.letterBadge}>
+        <Text style={styles.letter}>?</Text>
+      </View>
+      <Text style={styles.title}>Building not found</Text>
+      <Text style={[styles.subtitle, styles.fallbackText]}>
+        We couldn’t find this campus building. Go back to Search to find a
+        building or room.
+      </Text>
+      <PrimaryButton
+        label={"Back to Search"}
+        onPress={() => router.replace("/search")}
+        style={styles.fallbackButton}
+      />
+    </View>
+  );
+}
 function BuildingContent({
   building,
   initialFloor,
