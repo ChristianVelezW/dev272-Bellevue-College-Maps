@@ -1,4 +1,5 @@
 import { MapAttribution } from "@/components/MapAttribution";
+import { NavigationFeedback } from "@/components/NavigationFeedback";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { colors } from "@/constants/colors";
@@ -21,8 +22,13 @@ import type {
 } from "@/types/campus";
 import { buildIndoorSteps } from "@/utils/indoorSteps";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { type ComponentProps, useRef, useState } from "react";
+import {
+  Stack,
+  useIsFocused,
+  useLocalSearchParams,
+  useRouter,
+} from "expo-router";
+import { type ComponentProps, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Linking,
@@ -53,6 +59,34 @@ const manualOrigin = `the ${mainCampusEntranceBuildingId} entrance`;
 
 function feet(meters: number) {
   return `${Math.round(meters * 3.281)} ft`;
+}
+
+function TripEstimate({
+  meters,
+  showArrival,
+}: {
+  meters: number;
+  showArrival: boolean;
+}) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!showArrival) return;
+    const timer = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, [showArrival]);
+  const minutes = Math.ceil(meters / 1.3 / 60);
+  const arrival = new Date(now + minutes * 60_000).toLocaleTimeString(
+    undefined,
+    {
+      hour: "numeric",
+      minute: "2-digit",
+    },
+  );
+  return (
+    <Text style={styles.tripValue}>
+      {`${minutes} min · ${feet(meters)}${showArrival ? " · Arrive by " + arrival : ""}`}
+    </Text>
+  );
 }
 
 function findDestination(
@@ -192,6 +226,7 @@ function DestinationGuidance({
 }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const focused = useIsFocused();
   const { status, permission, route, maneuvers, progress, position } =
     useGuidance(campusGraph, building.id, building.name, avoidStairs);
   const mapRef = useRef<MapView>(null);
@@ -234,6 +269,15 @@ function DestinationGuidance({
     )?.coordinate;
 
   const next = manualStep ?? progress?.nextManeuver;
+  const approachingTurn =
+    status === "guiding" &&
+    next?.kind !== "arrive" &&
+    progress?.metersToNext != null &&
+    progress.metersToNext <= 15;
+  const cue =
+    status === "arrived"
+      ? maneuvers[maneuvers.length - 1]
+      : (manualStep ?? (approachingTurn ? next : undefined));
   const showTurn = (manual || status === "guiding") && next != null;
   const statusMessages = {
     asking: "Allow location access to start directions.",
@@ -271,6 +315,13 @@ function DestinationGuidance({
 
   return (
     <>
+      {focused && route && (
+        <NavigationFeedback
+          route={route}
+          cue={cue ?? undefined}
+          manual={manual}
+        />
+      )}
       <View style={styles.mapContainer}>
         <MapView
           ref={mapRef}
@@ -390,9 +441,13 @@ function DestinationGuidance({
         <View style={styles.tripSummary}>
           <View style={styles.tripDetails}>
             {remainingMeters != null && (
-              <Text style={styles.tripValue}>
-                {`${Math.ceil(remainingMeters / 1.3 / 60)} min · ${feet(remainingMeters)}`}
-              </Text>
+              <TripEstimate
+                meters={remainingMeters}
+                showArrival={
+                  remainingMeters > 0 &&
+                  (manual || status === "guiding" || status === "rerouting")
+                }
+              />
             )}
             <Text style={styles.tripSubValue}>
               {room

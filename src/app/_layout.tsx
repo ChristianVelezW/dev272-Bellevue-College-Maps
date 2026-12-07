@@ -1,6 +1,6 @@
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { colors } from "@/constants/colors";
-import { CampusProvider } from "@/context/CampusContext";
+import { CampusProvider, readCampusPreferences } from "@/context/CampusContext";
 import {
   createCampusQueryClient,
   restoreCampusCatalog,
@@ -14,18 +14,23 @@ export { ErrorFallback as ErrorBoundary } from "@/components/ErrorBoundary";
 
 export default function RootLayout() {
   const [queryClient] = useState(createCampusQueryClient);
-  const [ready, setReady] = useState(false);
+  const [preferences, setPreferences] = useState<Awaited<
+    ReturnType<typeof readCampusPreferences>
+  > | null>(null);
   useEffect(() => {
     let active = true;
-    void restoreCampusCatalog(queryClient).then(() => {
-      if (active) setReady(true);
+    void Promise.all([
+      readCampusPreferences(),
+      restoreCampusCatalog(queryClient),
+    ]).then(([saved]) => {
+      if (active) setPreferences(saved);
     });
     return () => {
       active = false;
     };
   }, [queryClient]);
 
-  if (!ready) {
+  if (!preferences) {
     return (
       <View style={styles.loadingContainer}>
         <ActivityIndicator
@@ -39,7 +44,7 @@ export default function RootLayout() {
   return (
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
-        <CampusProvider>
+        <CampusProvider initialPreferences={preferences}>
           <Stack>
             <Stack.Screen
               name="(tabs)"

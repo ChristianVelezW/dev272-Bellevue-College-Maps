@@ -4,6 +4,7 @@ import { useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -20,6 +21,7 @@ import { PrimaryButton } from "../../components/PrimaryButton";
 import { colors } from "../../constants/colors";
 import { campusKeys, useBuildingsQuery } from "../../hooks/useCampusQueries";
 import { useQueryClient } from "@tanstack/react-query";
+import type { CampusBuilding } from "@/types/campus";
 
 export { ErrorFallback as ErrorBoundary } from "@/components/ErrorBoundary";
 
@@ -31,6 +33,19 @@ const MAP_FILTER_OPTIONS: MapFilter[] = [
   "Restrooms",
   "Parking",
 ];
+
+const parkingGarage = { latitude: 47.585655, longitude: -122.147284 };
+
+function matchesFilter(building: CampusBuilding, filter: MapFilter | null) {
+  if (!filter) return true;
+  if (filter === "Parking") return false;
+  const tags = building.tags.map((tag) => tag.toLowerCase());
+  if (filter === "Food")
+    return building.category === "Dining" || tags.includes("food");
+  if (filter === "Library")
+    return building.category === "Library" || tags.includes("library");
+  return tags.includes("restrooms") || tags.includes("restroom");
+}
 
 export default function MapScreen() {
   const queryClient = useQueryClient();
@@ -49,9 +64,8 @@ function MapScreenContent() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const mapRef = useRef<MapView>(null);
-  const fittedCampus = useRef(false);
   const [mapReady, setMapReady] = useState(false);
-  const [activeFilter, setActiveFilter] = useState<MapFilter>("Library");
+  const [activeFilter, setActiveFilter] = useState<MapFilter | null>(null);
   const [selectedBuildingId, setSelectedBuildingId] = useState("D");
 
   const {
@@ -61,29 +75,38 @@ function MapScreenContent() {
     refetch,
   } = useBuildingsQuery();
 
+  const visibleBuildings = useMemo(
+    () => buildings.filter((item) => matchesFilter(item, activeFilter)),
+    [buildings, activeFilter],
+  );
   const building =
-    buildings.find((item) => item.id === selectedBuildingId) ?? buildings[0];
+    visibleBuildings.find((item) => item.id === selectedBuildingId) ??
+    visibleBuildings[0];
 
   const pins = useMemo(
     () =>
-      buildings.flatMap((item) => {
+      visibleBuildings.flatMap((item) => {
         const coordinate = getBuildingEntrance(item.id);
         return coordinate ? [{ building: item, coordinate }] : [];
       }),
-    [buildings],
+    [visibleBuildings],
   );
 
   useEffect(() => {
-    if (!mapReady || fittedCampus.current || pins.length < 2) return;
-    mapRef.current?.fitToCoordinates(
-      pins.map((pin) => pin.coordinate),
-      {
+    if (!mapReady) return;
+    const coordinates =
+      activeFilter === "Parking"
+        ? [parkingGarage]
+        : pins.map((pin) => pin.coordinate);
+    if (coordinates.length === 1) {
+      mapRef.current?.animateCamera({ center: coordinates[0] });
+    } else if (coordinates.length > 1) {
+      mapRef.current?.fitToCoordinates(coordinates, {
         edgePadding: { top: 32, right: 32, bottom: 38, left: 32 },
         animated: false,
-      },
-    );
-    fittedCampus.current = true;
-  }, [mapReady, pins]);
+      });
+    }
+  }, [mapReady, pins, activeFilter]);
 
   return (
     <View style={styles.container}>
@@ -121,7 +144,11 @@ function MapScreenContent() {
               key={option}
               label={option}
               isSelected={activeFilter === option}
-              onPress={() => setActiveFilter(option)}
+              onPress={() =>
+                setActiveFilter((current) =>
+                  current === option ? null : option,
+                )
+              }
             />
           ))}
         </ScrollView>
@@ -150,6 +177,14 @@ function MapScreenContent() {
               strokeWidth={2}
             />
           ))}
+          {activeFilter === "Parking" && (
+            <Marker
+              testID="parking-garage-pin"
+              identifier="parking-garage"
+              coordinate={parkingGarage}
+              title="Campus Parking Garage"
+            />
+          )}
           {pins.map(({ building: item, coordinate }) => {
             const selected = item.id === building?.id;
             return (
@@ -177,7 +212,22 @@ function MapScreenContent() {
         <MapAttribution />
       </View>
 
-      {isLoading ? (
+      {activeFilter === "Parking" ? (
+        <View style={styles.buildingCard}>
+          <Text style={styles.buildingName}>Campus Parking Garage</Text>
+          <Pressable
+            accessibilityRole="link"
+            style={styles.detailsButton}
+            onPress={() =>
+              Linking.openURL(
+                "https://www.bellevuecollege.edu/maps-directions/parking-lots/",
+              )
+            }
+          >
+            <Text style={styles.detailsText}>Campus parking map</Text>
+          </Pressable>
+        </View>
+      ) : isLoading ? (
         <View style={styles.buildingCard}>
           <View style={styles.cardHandle} />
           <View style={styles.stateRow}>
@@ -204,13 +254,13 @@ function MapScreenContent() {
       ) : building ? (
         <View style={styles.buildingCard}>
           <View style={styles.cardHandle} />
-          {buildings.length > 1 && (
+          {visibleBuildings.length > 1 && (
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.filterRow}
             >
-              {buildings.map((item) => (
+              {visibleBuildings.map((item) => (
                 <Pressable
                   key={item.id}
                   accessibilityRole="button"
@@ -258,6 +308,14 @@ function MapScreenContent() {
           >
             <Text style={styles.detailsText}>Details</Text>
           </Pressable>
+        </View>
+      ) : activeFilter ? (
+        <View style={styles.buildingCard}>
+          <Text style={styles.buildingName}>No matches for {activeFilter}</Text>
+          <PrimaryButton
+            label="Clear filter"
+            onPress={() => setActiveFilter(null)}
+          />
         </View>
       ) : (
         <View style={styles.buildingCard}>
