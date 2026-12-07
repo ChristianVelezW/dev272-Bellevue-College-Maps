@@ -28,6 +28,7 @@ import ReportIssue from "../app/report";
 
 const mockReplace = jest.fn();
 const mockBack = jest.fn();
+const mockCanGoBack = jest.fn(() => false);
 let mockRoomId: string | string[] = "C-102";
 let mockTarget: string | undefined;
 let mockAvoidStairs = false;
@@ -170,6 +171,7 @@ jest.mock("expo-router", () => ({
   useRouter: () => ({
     replace: mockReplace,
     back: mockBack,
+    canGoBack: mockCanGoBack,
   }),
   router: {
     back: () => mockBack(),
@@ -182,6 +184,7 @@ beforeEach(() => {
   mockTarget = undefined;
   mockAvoidStairs = false;
   mockAccessibleOnly = false;
+  mockCanGoBack.mockReturnValue(false);
   mockGuidance.mockReturnValue(guiding);
   jest.mocked(getBuildings).mockResolvedValue(mockBuildings);
   jest.mocked(createIssueReport).mockReset();
@@ -319,6 +322,17 @@ describe("Secondary Route & Modal Smoke Tests (#19)", () => {
     );
     await fireEvent.press(screen.getByRole("button", { name: "End Route" }));
     expect(mockReplace).toHaveBeenCalledWith("/");
+  });
+
+  test("NavigationScreen navigates back on End Route when history exists", async () => {
+    mockCanGoBack.mockReturnValue(true);
+    await renderWithQueryClient(<NavigationScreen />);
+
+    expect(await screen.findByText("DIRECTIONS")).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole("button", { name: "End Route" }));
+
+    expect(mockBack).toHaveBeenCalledTimes(1);
+    expect(mockReplace).not.toHaveBeenCalled();
   });
 
   test("room IDs and the step-free preference reach guidance", async () => {

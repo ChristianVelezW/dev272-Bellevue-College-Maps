@@ -1,4 +1,5 @@
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { colors } from "@/constants/colors";
 import { CampusProvider } from "@/context/CampusContext";
 import {
   createCampusQueryClient,
@@ -7,7 +8,7 @@ import {
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Stack } from "expo-router";
 import { useEffect, useState } from "react";
-import { ActivityIndicator } from "react-native";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 
 export { ErrorFallback as ErrorBoundary } from "@/components/ErrorBoundary";
 
@@ -24,8 +25,16 @@ export default function RootLayout() {
     };
   }, [queryClient]);
 
-  if (!ready)
-    return <ActivityIndicator accessibilityLabel="Loading saved campus data" />;
+  if (!ready) {
+    return (
+      <View style={styles.loadingContainer}>
+        <ActivityIndicator
+          color={colors.brand}
+          accessibilityLabel="Loading saved campus data"
+        />
+      </View>
+    );
+  }
 
   return (
     <ErrorBoundary>
@@ -63,3 +72,12 @@ export default function RootLayout() {
     </ErrorBoundary>
   );
 }
+
+const styles = StyleSheet.create({
+  loadingContainer: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.white,
+  },
+});

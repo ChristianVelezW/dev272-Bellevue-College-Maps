@@ -476,7 +476,9 @@ function DestinationGuidance({
           label="End Route"
           iconName="close-circle-outline"
           variant="danger"
-          onPress={() => router.replace("/")}
+          onPress={() =>
+            router.canGoBack() ? router.back() : router.replace("/")
+          }
         />
       </View>
     </>

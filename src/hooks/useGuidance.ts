@@ -189,7 +189,9 @@ export function useGuidance(
   const manual = useMemo<Guidance | null>(() => {
     if (permission !== "denied") return null;
     const mainCampusEntrance = [...graph.nodes.values()].find(
-      (node) => node.entrance?.buildingId === mainCampusEntranceBuildingId,
+      (node) =>
+        node.entrance?.buildingId === mainCampusEntranceBuildingId &&
+        (!avoidStairs || node.entrance.accessible),
     );
     const route = mainCampusEntrance
       ? shortestRoute(
