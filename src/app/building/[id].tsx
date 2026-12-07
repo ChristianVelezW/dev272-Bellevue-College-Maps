@@ -249,13 +249,6 @@ function BuildingContent({
                 {building.hours} · {building.walk_time}
               </Text>
             </View>
-            <View style={styles.star}>
-              <Image
-                source={require("../../../assets/building-detail/star.svg")}
-                style={styles.starIcon}
-                accessibilityElementsHidden
-              />
-            </View>
           </View>
           <View style={styles.tagRow}>
             {building.tags.map((tag) => (
@@ -377,13 +370,6 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   subtitle: { color: colors.secondaryText, fontSize: 14, lineHeight: 20 },
-  star: {
-    width: 22,
-    height: 22,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  starIcon: { width: 18.1042, height: 17.4625 },
   tagRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   tag: {
     minHeight: 34,
