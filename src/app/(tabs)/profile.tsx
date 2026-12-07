@@ -1,7 +1,8 @@
-import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { DirectionsButton } from "@/components/DirectionsButton";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import Ionicons from "@expo/vector-icons/Ionicons";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import {
   ActivityIndicator,
@@ -13,6 +14,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors } from "../../constants/colors";
 import { useCampus } from "../../context/CampusContext";
 import {
@@ -20,7 +22,6 @@ import {
   useBuildingsQuery,
   useSavedPlacesQuery,
 } from "../../hooks/useCampusQueries";
-import { useQueryClient } from "@tanstack/react-query";
 
 export { ErrorFallback as ErrorBoundary } from "@/components/ErrorBoundary";
 
@@ -40,6 +41,7 @@ export default function ProfileScreen() {
 }
 function ProfileScreenContent() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { accessibleOnly, setAccessibleOnly, avoidStairs, setAvoidStairs } =
     useCampus();
 
@@ -92,7 +94,10 @@ function ProfileScreenContent() {
   return (
     <ScrollView
       testID="profile-scroll"
-      contentContainerStyle={styles.container}
+      contentContainerStyle={[
+        styles.container,
+        { paddingTop: insets.top + 20 },
+      ]}
       refreshControl={
         <RefreshControl
           refreshing={isRefreshing}
@@ -200,7 +205,7 @@ function ProfileScreenContent() {
             accessibilityLabel="Accessible Routes Only"
             value={accessibleOnly}
             onValueChange={setAccessibleOnly}
-            trackColor={{ false: "#646464", true: colors.brand }}
+            trackColor={{ false: colors.neutral, true: colors.brand }}
           />
         </View>
         <View style={styles.settingRow}>
@@ -211,7 +216,7 @@ function ProfileScreenContent() {
             accessibilityLabel="Avoid Stairs"
             value={avoidStairs}
             onValueChange={setAvoidStairs}
-            trackColor={{ false: "#646464", true: colors.brand }}
+            trackColor={{ false: colors.neutral, true: colors.brand }}
           />
         </View>
       </View>
@@ -223,7 +228,7 @@ function ProfileScreenContent() {
           onPress={() => router.push("/report")}
         >
           <Text style={styles.reportText}>Report an Issue</Text>
-          <Ionicons name="chevron-forward" size={22} color={"#6b7280"} />
+          <Ionicons name="chevron-forward" size={22} color={colors.handle} />
         </Pressable>
       </View>
     </ScrollView>
@@ -234,7 +239,6 @@ const styles = StyleSheet.create({
   container: {
     flexGrow: 1,
     padding: 20,
-    paddingTop: 60,
     gap: 28,
     backgroundColor: colors.white,
   },

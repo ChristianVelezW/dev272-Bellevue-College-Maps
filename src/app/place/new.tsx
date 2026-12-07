@@ -1,5 +1,5 @@
-import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { createSavedPlace } from "@/api/savedPlaces";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { colors } from "@/constants/colors";
 import { campusKeys, useBuildingsQuery } from "@/hooks/useCampusQueries";
@@ -447,6 +447,10 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   chip: {
+    minHeight: 44,
+    minWidth: 44,
+    alignItems: "center",
+    justifyContent: "center",
     borderWidth: 1,
     borderColor: colors.tintBorder,
     borderRadius: 20,
