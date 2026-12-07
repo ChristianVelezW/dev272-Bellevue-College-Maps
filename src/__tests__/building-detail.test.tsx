@@ -135,21 +135,9 @@ const mockBuildings: CampusBuilding[] = [
   },
 ];
 
-function createTestQueryClient() {
-  return new QueryClient({
-    defaultOptions: {
-      queries: {
-        retry: false,
-        gcTime: 0,
-      },
-    },
-  });
-}
+let queryClient: QueryClient;
 
-async function renderDetail(
-  ui: React.ReactElement,
-  queryClient = createTestQueryClient(),
-) {
+async function renderDetail(ui: React.ReactElement) {
   return await render(
     <QueryClientProvider client={queryClient}>
       <CampusProvider>{ui}</CampusProvider>
@@ -166,9 +154,21 @@ beforeEach(() => {
     const key = id.trim().toLowerCase();
     return mockBuildings.find((b) => b.id.toLowerCase() === key) ?? null;
   });
+  queryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+        gcTime: 0,
+      },
+    },
+  });
 });
 
-afterEach(() => {
+afterEach(async () => {
+  await act(async () => {
+    jest.runOnlyPendingTimers();
+  });
+  queryClient.clear();
   jest.useRealTimers();
 });
 
@@ -342,8 +342,7 @@ test("handles an empty floor and updates to a floor with rooms", async () => {
 });
 
 test("resets the selected floor when the building route changes", async () => {
-  const queryClient = createTestQueryClient();
-  const result = await renderDetail(<BuildingDetailScreen />, queryClient);
+  const result = await renderDetail(<BuildingDetailScreen />);
   await screen.findByText("L Building");
   await fireEvent.press(screen.getByRole("tab", { name: "Floor 3" }));
   mockParams = { id: "D" };
@@ -359,8 +358,7 @@ test("resets the selected floor when the building route changes", async () => {
 });
 
 test("supports pull-to-refresh on building details", async () => {
-  const queryClient = createTestQueryClient();
-  await renderDetail(<BuildingDetailScreen />, queryClient);
+  await renderDetail(<BuildingDetailScreen />);
   await screen.findByText("L Building");
 
   (getBuildingById as jest.Mock).mockClear();
@@ -375,6 +373,10 @@ test("supports pull-to-refresh on building details", async () => {
 
   await waitFor(() => {
     expect(getBuildingById).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByTestId("building-detail-scroll").props.refreshControl.props
+        .refreshing,
+    ).toBe(false);
   });
 });
 

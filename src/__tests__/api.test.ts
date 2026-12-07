@@ -1,4 +1,6 @@
+import { getBuildingById, getBuildings } from "@/api/building";
 import { createIssueReport } from "@/api/reports";
+import { getRoomById, getRooms, getRoomsByBuildingId } from "@/api/rooms";
 import {
   createSavedPlace,
   deleteSavedPlace,
@@ -16,7 +18,19 @@ jest.mock("@/lib/supabase", () => ({
 }));
 
 const mockSingle = jest.fn();
-const mockSelect = jest.fn(() => ({ single: mockSingle }));
+const mockMaybeSingle = jest.fn();
+const mockOrder = jest.fn();
+const mockIlike = jest.fn(() => ({ maybeSingle: mockMaybeSingle }));
+const mockSelectEq = jest.fn(() => ({
+  order: mockOrder,
+  maybeSingle: mockMaybeSingle,
+}));
+const mockSelect = jest.fn(() => ({
+  single: mockSingle,
+  order: mockOrder,
+  ilike: mockIlike,
+  eq: mockSelectEq,
+}));
 const mockInsert = jest.fn(() => ({ select: mockSelect }));
 const mockUpdateEq = jest.fn(() => ({ select: mockSelect }));
 const mockUpdate = jest.fn(() => ({ eq: mockUpdateEq }));
@@ -24,10 +38,10 @@ const mockDeleteEq = jest.fn();
 const mockDelete = jest.fn(() => ({ eq: mockDeleteEq }));
 const mockStorageUpload = jest.fn();
 const mockStorageRemove = jest.fn();
-
 beforeEach(() => {
   jest.clearAllMocks();
   (supabase.from as jest.Mock).mockReturnValue({
+    select: mockSelect,
     insert: mockInsert,
     update: mockUpdate,
     delete: mockDelete,
@@ -358,6 +372,176 @@ describe("Saved Place Update & Deletion (updateSavedPlace & deleteSavedPlace)", 
 
     await expect(deleteSavedPlace("sp-10")).rejects.toThrow(
       "Failed to delete saved place: delete restricted",
+    );
+  });
+});
+
+describe("Buildings & Rooms API (getBuildings, getBuildingById, getRooms, getRoomById)", () => {
+  test("getBuildings fetches and maps buildings with nested rooms", async () => {
+    mockOrder.mockResolvedValueOnce({
+      data: [
+        {
+          id: "L",
+          code: "L",
+          name: "L Building",
+          category: "Academic",
+          hours: "Open until 10:00 PM",
+          walk_time: "4 min walk",
+          floors: [1, 2],
+          tags: ["Elevator"],
+          created_at: "2026-11-01T00:00:00.000Z",
+          rooms: [
+            {
+              id: "L-101",
+              building_id: "L",
+              number: "L-101",
+              name: "Lecture Hall",
+              floor: 1,
+              type: "Classroom",
+              is_accessible: true,
+              created_at: "2026-11-01T00:00:00.000Z",
+            },
+          ],
+        },
+      ],
+      error: null,
+    });
+
+    const result = await getBuildings();
+
+    expect(supabase.from).toHaveBeenCalledWith("buildings");
+    expect(mockSelect).toHaveBeenCalledWith("*, rooms(*)");
+    expect(mockOrder).toHaveBeenCalledWith("name", { ascending: true });
+    expect(result).toEqual([
+      {
+        id: "L",
+        code: "L",
+        name: "L Building",
+        category: "Academic",
+        hours: "Open until 10:00 PM",
+        walk_time: "4 min walk",
+        floors: [1, 2],
+        tags: ["Elevator"],
+        rooms: [
+          {
+            id: "L-101",
+            building_id: "L",
+            number: "L-101",
+            name: "Lecture Hall",
+            floor: 1,
+            type: "Classroom",
+            is_accessible: true,
+          },
+        ],
+      },
+    ]);
+  });
+
+  test("getBuildings throws a descriptive error when Supabase fails", async () => {
+    mockOrder.mockResolvedValueOnce({
+      data: null,
+      error: { message: "connection timeout" },
+    });
+
+    await expect(getBuildings()).rejects.toThrow(
+      "Failed to load buildings: connection timeout",
+    );
+  });
+
+  test("getBuildingById returns null for blank IDs without querying Supabase", async () => {
+    await expect(getBuildingById("   ")).resolves.toBeNull();
+    expect(supabase.from).not.toHaveBeenCalled();
+  });
+
+  test("getBuildingById trims ID, queries case-insensitively, and returns null when missing", async () => {
+    mockMaybeSingle.mockResolvedValueOnce({
+      data: {
+        id: "D",
+        code: "D",
+        name: "D Building",
+        category: "Library",
+        hours: "Open until 8:00 PM",
+        walk_time: "2 min walk",
+        floors: [1, 2],
+        tags: [],
+        created_at: "2026-11-01T00:00:00.000Z",
+        rooms: null,
+      },
+      error: null,
+    });
+
+    const found = await getBuildingById(" d ");
+    expect(mockIlike).toHaveBeenCalledWith("id", "d");
+    expect(found?.id).toBe("D");
+    expect(found?.rooms).toEqual([]);
+
+    mockMaybeSingle.mockResolvedValueOnce({ data: null, error: null });
+    await expect(getBuildingById("UNKNOWN")).resolves.toBeNull();
+  });
+
+  test("getBuildingById throws a descriptive error when Supabase fails", async () => {
+    mockMaybeSingle.mockResolvedValueOnce({
+      data: null,
+      error: { message: "query error" },
+    });
+
+    await expect(getBuildingById("L")).rejects.toThrow(
+      'Failed to load building "L": query error',
+    );
+  });
+
+  test("getRooms and getRoomsByBuildingId fetch and map rooms", async () => {
+    const mockRoomRow = {
+      id: "L-201",
+      building_id: "L",
+      number: "L-201",
+      name: "Classroom",
+      floor: 2,
+      type: "Classroom",
+      is_accessible: true,
+      created_at: "2026-11-01T00:00:00.000Z",
+    };
+
+    mockOrder.mockResolvedValueOnce({ data: [mockRoomRow], error: null });
+    const allRooms = await getRooms();
+    expect(supabase.from).toHaveBeenCalledWith("rooms");
+    expect(allRooms).toHaveLength(1);
+    expect(allRooms[0].number).toBe("L-201");
+
+    mockOrder.mockResolvedValueOnce({ data: [mockRoomRow], error: null });
+    const buildingRooms = await getRoomsByBuildingId("L");
+    expect(mockSelectEq).toHaveBeenCalledWith("building_id", "L");
+    expect(buildingRooms).toHaveLength(1);
+  });
+
+  test("getRoomById returns mapped room, null when not found, and throws on error", async () => {
+    mockMaybeSingle.mockResolvedValueOnce({
+      data: {
+        id: "L-201",
+        building_id: "L",
+        number: "L-201",
+        name: "Classroom",
+        floor: 2,
+        type: "Classroom",
+        is_accessible: true,
+        created_at: "2026-11-01T00:00:00.000Z",
+      },
+      error: null,
+    });
+
+    const room = await getRoomById("L-201");
+    expect(mockSelectEq).toHaveBeenCalledWith("id", "L-201");
+    expect(room?.name).toBe("Classroom");
+
+    mockMaybeSingle.mockResolvedValueOnce({ data: null, error: null });
+    await expect(getRoomById("MISSING")).resolves.toBeNull();
+
+    mockMaybeSingle.mockResolvedValueOnce({
+      data: null,
+      error: { message: "rooms unavailable" },
+    });
+    await expect(getRoomById("L-201")).rejects.toThrow(
+      'Failed to load room "L-201": rooms unavailable',
     );
   });
 });

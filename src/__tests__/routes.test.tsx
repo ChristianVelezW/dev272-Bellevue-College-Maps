@@ -25,6 +25,7 @@ import { Alert, Linking, Pressable, Text } from "react-native";
 import NavigationScreen from "../app/navigate/[roomId]";
 import SavePlace from "../app/place/new";
 import ReportIssue from "../app/report";
+import { createSavedPlace } from "@/api/savedPlaces";
 
 const mockReplace = jest.fn();
 const mockBack = jest.fn();
@@ -105,6 +106,10 @@ jest.mock("@/api/building", () => ({
 
 jest.mock("@/api/reports", () => ({
   createIssueReport: jest.fn(),
+}));
+
+jest.mock("@/api/savedPlaces", () => ({
+  createSavedPlace: jest.fn(),
 }));
 
 const route = shortestRoute(campusGraph, d.id, "C")!;
@@ -188,6 +193,7 @@ beforeEach(() => {
   mockGuidance.mockReturnValue(guiding);
   jest.mocked(getBuildings).mockResolvedValue(mockBuildings);
   jest.mocked(createIssueReport).mockReset();
+  jest.mocked(createSavedPlace).mockReset();
 });
 
 async function renderWithQueryClient(component: React.ReactElement) {
@@ -640,15 +646,134 @@ describe("Secondary Route & Modal Smoke Tests (#19)", () => {
     );
   });
 
-  test("SavePlace modal renders disabled Save button and dismisses on Cancel", async () => {
-    jest
-      .mocked(getBuildings)
-      .mockImplementationOnce(() => new Promise(() => {}));
+  test("SavePlace blocks submission and displays inline validation errors for invalid inputs", async () => {
     await renderWithQueryClient(<SavePlace />);
 
-    expect(screen.getByRole("button", { name: "Save Place" })).toBeDisabled();
-    await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
+    await screen.findByLabelText("Select a Building");
+    const saveButton = await screen.findByRole("button", {
+      name: "Save Place",
+    });
+    await fireEvent.press(saveButton);
+
+    expect(screen.getByText("Please select a building")).toBeOnTheScreen();
+    expect(screen.getByText("Please enter a location name")).toBeOnTheScreen();
+    expect(screen.getByText("Please select a location type")).toBeOnTheScreen();
+    expect(createSavedPlace).not.toHaveBeenCalled();
+
+    await fireEvent.changeText(
+      screen.getByPlaceholderText("Ex: Quiet Study Area"),
+      "A".repeat(61),
+    );
+    await fireEvent.changeText(
+      screen.getByPlaceholderText("Add additional information..."),
+      "B".repeat(251),
+    );
+    await fireEvent.press(saveButton);
+
+    expect(
+      screen.getByText("Location name cannot exceed 60 characters"),
+    ).toBeOnTheScreen();
+    expect(
+      screen.getByText("Notes cannot exceed 250 characters"),
+    ).toBeOnTheScreen();
+    expect(createSavedPlace).not.toHaveBeenCalled();
+  });
+
+  test("SavePlace submits valid place data, shows confirmation alert, and navigates back", async () => {
+    jest.mocked(createSavedPlace).mockResolvedValueOnce({
+      id: "sp-99",
+      building_id: "C",
+      room_id: "room-key",
+      label: "Quiet Corner",
+      location_type: "Study Spot",
+      notes: "Near outlets",
+      created_at: "2026-12-06T12:00:00.000Z",
+    });
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+
+    await renderWithQueryClient(<SavePlace />);
+
+    await fireEvent.press(await screen.findByLabelText("Select a Building"));
+    await fireEvent.press(screen.getByLabelText("Select a Room"));
+    await fireEvent.changeText(
+      screen.getByPlaceholderText("Ex: Quiet Study Area"),
+      "  Quiet Corner  ",
+    );
+    await fireEvent.press(screen.getByRole("button", { name: "Study Spot" }));
+    await fireEvent.changeText(
+      screen.getByPlaceholderText("Add additional information..."),
+      "  Near outlets  ",
+    );
+
+    await fireEvent.press(screen.getByRole("button", { name: "Save Place" }));
+
+    await waitFor(() => {
+      expect(createSavedPlace).toHaveBeenCalledWith(
+        {
+          building_id: "C",
+          room_id: "room-key",
+          label: "Quiet Corner",
+          location_type: "Study Spot",
+          notes: "Near outlets",
+        },
+        expect.anything(),
+      );
+    });
+    expect(alertSpy).toHaveBeenCalledWith(
+      "Place Saved!",
+      "Your location has been saved successfully!",
+      expect.any(Array),
+    );
+
+    const buttons = alertSpy.mock.calls[0][2];
+    buttons?.[0]?.onPress?.();
     expect(mockBack).toHaveBeenCalledTimes(1);
+    alertSpy.mockRestore();
+  });
+
+  test("SavePlace surfaces an error message and alert when submission fails", async () => {
+    jest
+      .mocked(createSavedPlace)
+      .mockRejectedValueOnce(new Error("Failed to save place"));
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+
+    await renderWithQueryClient(<SavePlace />);
+
+    await fireEvent.press(await screen.findByLabelText("Select a Building"));
+    await fireEvent.changeText(
+      screen.getByPlaceholderText("Ex: Quiet Study Area"),
+      "Library Study Table",
+    );
+    await fireEvent.press(screen.getByRole("button", { name: "Study Spot" }));
+
+    await fireEvent.press(screen.getByRole("button", { name: "Save Place" }));
+
+    expect(await screen.findByText("Failed to save place")).toBeOnTheScreen();
+    expect(alertSpy).toHaveBeenCalledWith(
+      "Unable to Save Location",
+      "Failed to save place",
+    );
+    expect(mockBack).not.toHaveBeenCalled();
+    alertSpy.mockRestore();
+  });
+
+  test("SavePlace disables Save on building fetch failure and recovers on Retry", async () => {
+    jest
+      .mocked(getBuildings)
+      .mockRejectedValueOnce(new Error("Offline"))
+      .mockResolvedValueOnce(mockBuildings);
+
+    await renderWithQueryClient(<SavePlace />);
+
+    expect(
+      await screen.findByText("Unable to load buildings."),
+    ).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Save Place" })).toBeDisabled();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Retry" }));
+
+    expect(await screen.findByLabelText("Select a Building")).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Save Place" })).toBeEnabled();
   });
 
   test("ReportIssue modal renders category filters, disabled Submit button, and dismisses on Cancel", async () => {
