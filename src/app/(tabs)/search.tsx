@@ -1,5 +1,5 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -20,8 +20,8 @@ import { LocationRow } from "../../components/LocationRow";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { colors } from "../../constants/colors";
 import { useCampus } from "../../context/CampusContext";
-import { CampusBuilding, CampusRoom } from "../../types/campus";
 import { campusKeys, useBuildingsQuery } from "../../hooks/useCampusQueries";
+import { CampusBuilding, CampusRoom } from "../../types/campus";
 
 export { ErrorFallback as ErrorBoundary } from "@/components/ErrorBoundary";
 
@@ -565,10 +565,12 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   filterChip: {
-    minHeight: 34,
+    minHeight: 44,
+    minWidth: 44,
     justifyContent: "center",
+    alignItems: "center",
     backgroundColor: colors.surface,
-    borderRadius: 17,
+    borderRadius: 22,
     paddingHorizontal: 14,
     paddingVertical: 6,
   },

@@ -9,6 +9,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react-native";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 import ProfileScreen from "../app/(tabs)/profile";
 import {
   CampusProvider,
@@ -71,9 +72,16 @@ let queryClient: QueryClient;
 
 async function renderProfile(ui: React.ReactElement) {
   return render(
-    <QueryClientProvider client={queryClient}>
-      <CampusProvider>{ui}</CampusProvider>
-    </QueryClientProvider>,
+    <SafeAreaProvider
+      initialMetrics={{
+        frame: { x: 0, y: 0, width: 390, height: 844 },
+        insets: { top: 44, right: 0, bottom: 34, left: 0 },
+      }}
+    >
+      <QueryClientProvider client={queryClient}>
+        <CampusProvider>{ui}</CampusProvider>
+      </QueryClientProvider>
+    </SafeAreaProvider>,
   );
 }
 
@@ -243,11 +251,18 @@ describe("Profile Screen", () => {
     expect(saved).toEqual({ accessibleOnly: false, avoidStairs: true });
     await screen.unmount();
     await render(
-      <QueryClientProvider client={queryClient}>
-        <CampusProvider initialPreferences={saved}>
-          <ProfileScreen />
-        </CampusProvider>
-      </QueryClientProvider>,
+      <SafeAreaProvider
+        initialMetrics={{
+          frame: { x: 0, y: 0, width: 390, height: 844 },
+          insets: { top: 44, right: 0, bottom: 34, left: 0 },
+        }}
+      >
+        <QueryClientProvider client={queryClient}>
+          <CampusProvider initialPreferences={saved}>
+            <ProfileScreen />
+          </CampusProvider>
+        </QueryClientProvider>
+      </SafeAreaProvider>,
     );
     expect(
       screen.getByRole("switch", { name: "Avoid Stairs" }).props.value,

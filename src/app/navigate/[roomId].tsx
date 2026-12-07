@@ -1,17 +1,16 @@
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { MapAttribution } from "@/components/MapAttribution";
 import { NavigationFeedback } from "@/components/NavigationFeedback";
-import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { colors } from "@/constants/colors";
 import { useCampus } from "@/context/CampusContext";
 import {
-  campusGraph,
   campusEntrances,
+  campusGraph,
   campusWalkways,
   mainCampusEntranceBuildingId,
 } from "@/data/campusGraph";
 import { campusKeys, useBuildingsQuery } from "@/hooks/useCampusQueries";
-import { useQueryClient } from "@tanstack/react-query";
 import { useGuidance } from "@/hooks/useGuidance";
 import { useGuidanceCamera } from "@/hooks/useGuidanceCamera";
 import type {
@@ -22,6 +21,7 @@ import type {
 } from "@/types/campus";
 import { buildIndoorSteps } from "@/utils/indoorSteps";
 import Ionicons from "@expo/vector-icons/Ionicons";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Stack,
   useIsFocused,
@@ -650,7 +650,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 4,
     borderRadius: 5,
-    backgroundColor: "#D1D5DB",
+    backgroundColor: colors.handle,
   },
   tripSummary: {
     flexDirection: "row",

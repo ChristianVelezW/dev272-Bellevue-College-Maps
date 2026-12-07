@@ -1,16 +1,16 @@
-import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { getBuildings } from "@/api/building";
 import { createIssueReport } from "@/api/reports";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Filter } from "@/components/Filter";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { colors } from "@/constants/colors";
+import { campusKeys } from "@/hooks/useCampusQueries";
 import { ReportCategory } from "@/types/campus";
 import { Ionicons } from "@expo/vector-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
 import { useState } from "react";
-import { campusKeys } from "@/hooks/useCampusQueries";
 import {
   Alert,
   Image,
@@ -275,7 +275,14 @@ function ReportIssueContent() {
         <View style={styles.section}>
           <Text style={styles.label}>Room (Optional)</Text>
           <Dropdown
-            style={[styles.dropdown, !buildingId && styles.disableDropdown]}
+            style={[
+              styles.dropdown,
+              (!buildingId ||
+                buildingsLoading ||
+                buildingsError ||
+                roomOptions.length === 0) &&
+                styles.disableDropdown,
+            ]}
             data={roomOptions}
             labelField="label"
             valueField="value"
@@ -287,7 +294,12 @@ function ReportIssueContent() {
                   : "Select a Room"
             }
             value={roomId}
-            disable={!buildingId || buildingsLoading || buildingsError}
+            disable={
+              !buildingId ||
+              buildingsLoading ||
+              buildingsError ||
+              roomOptions.length === 0
+            }
             onChange={(item) => setRoomId(item.value)}
           />
           {selectedBuilding && (

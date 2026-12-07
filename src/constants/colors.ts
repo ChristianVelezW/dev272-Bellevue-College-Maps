@@ -8,4 +8,7 @@ export const colors = {
   gray: "#A7A9AC",
   white: "#FFFFFF",
   danger: "#dc2627",
+  neutral: "#6b7280",
+  disabled: "#9ca3af",
+  handle: "#646464",
 } as const;
