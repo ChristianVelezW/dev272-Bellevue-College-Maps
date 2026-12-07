@@ -41,7 +41,10 @@ export default function RootLayout() {
       <QueryClientProvider client={queryClient}>
         <CampusProvider>
           <Stack>
-            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+            <Stack.Screen
+              name="(tabs)"
+              options={{ headerShown: false, title: "BC Maps" }}
+            />
             <Stack.Screen
               name="building/[id]"
               options={{ title: "Building" }}
