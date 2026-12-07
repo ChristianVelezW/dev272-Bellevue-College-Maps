@@ -133,7 +133,7 @@ test("retains category and accessibility filters and opens a room's building", a
   await fireEvent.press(screen.getByText("L-201"));
   expect(mockPush).toHaveBeenCalledWith({
     pathname: "/building/[id]",
-    params: { id: "L", roomId: "L-201" },
+    params: { id: "L", roomId: "L-201", floor: "2" },
   });
   expect(
     screen.getByRole("button", { name: "Search again for L-201" }),

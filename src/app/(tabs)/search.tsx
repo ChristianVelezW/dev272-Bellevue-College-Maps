@@ -458,6 +458,7 @@ function SearchScreenContent() {
                           params: {
                             id: item.room.buildingId,
                             roomId: item.room.id,
+                            floor: String(item.room.floor),
                           },
                         });
                       }}
