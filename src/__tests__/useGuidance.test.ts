@@ -322,3 +322,46 @@ test("a subscription that resolves after unmount is removed", async () => {
   await act(() => resolve({ remove }));
   expect(remove).toHaveBeenCalledTimes(1);
 });
+
+test("a denied route skips an inaccessible D entrance when avoidStairs is enabled", async () => {
+  requestPermission.mockResolvedValue({
+    ...granted,
+    granted: false,
+    status: Location.PermissionStatus.DENIED,
+  });
+  const { graph: inaccessibleOriginGraph } = buildGraph({
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        geometry: { type: "LineString", coordinates: [west, east] },
+        properties: { stairs: false },
+      },
+      {
+        type: "Feature",
+        geometry: { type: "Point", coordinates: west },
+        properties: { buildingId: "D", accessible: false },
+      },
+      {
+        type: "Feature",
+        geometry: { type: "Point", coordinates: east },
+        properties: { buildingId: "T", accessible: true },
+      },
+    ],
+  });
+
+  const { result, rerender } = await renderHook(
+    (avoidStairs: boolean) =>
+      useGuidance(inaccessibleOriginGraph, "T", "Student Union", avoidStairs),
+    { initialProps: true },
+  );
+
+  expect(result.current).toMatchObject({
+    permission: "denied",
+    status: "denied",
+    route: null,
+  });
+
+  await rerender(false);
+  expect(result.current.route?.lengthMeters).toBeCloseTo(150, 2);
+});
