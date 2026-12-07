@@ -10,7 +10,10 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import ProfileScreen from "../app/(tabs)/profile";
-import { CampusProvider } from "../context/CampusContext";
+import {
+  CampusProvider,
+  readCampusPreferences,
+} from "../context/CampusContext";
 
 jest.mock("@/api/building", () => ({
   getBuildings: jest.fn(),
@@ -231,6 +234,28 @@ describe("Profile Screen", () => {
 
     await fireEvent(stairsSwitch, "valueChange", true);
     expect(stairsSwitch.props.value).toBe(true);
+    expect(await readCampusPreferences()).toEqual({
+      accessibleOnly: true,
+      avoidStairs: true,
+    });
+    await fireEvent(accessibleSwitch, "valueChange", false);
+    const saved = await readCampusPreferences();
+    expect(saved).toEqual({ accessibleOnly: false, avoidStairs: true });
+    await screen.unmount();
+    await render(
+      <QueryClientProvider client={queryClient}>
+        <CampusProvider initialPreferences={saved}>
+          <ProfileScreen />
+        </CampusProvider>
+      </QueryClientProvider>,
+    );
+    expect(
+      screen.getByRole("switch", { name: "Avoid Stairs" }).props.value,
+    ).toBe(true);
+    expect(
+      screen.getByRole("switch", { name: "Accessible Routes Only" }).props
+        .value,
+    ).toBe(false);
   });
 
   test("refreshes buildings and saved places on pull-to-refresh", async () => {

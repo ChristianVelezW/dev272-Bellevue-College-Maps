@@ -226,16 +226,45 @@ test("the map card opens building details and entrance directions even without r
   });
 });
 
-test("starts with Library selected and switches the filter to Food", async () => {
+test("filters map pins and destination cards, and tapping the active chip restores all buildings", async () => {
+  jest.mocked(getBuildings).mockResolvedValueOnce([
+    mockBuildings[0],
+    {
+      ...mockBuildings[0],
+      id: "C",
+      code: "C",
+      name: "Student Union",
+      category: "Dining",
+      tags: ["Restrooms"],
+    },
+    {
+      ...mockBuildings[0],
+      id: "R",
+      code: "R",
+      name: "R Building",
+      category: "Academic",
+      tags: ["Restrooms"],
+    },
+  ]);
   await renderHome(<Index />);
   await screen.findByText("D Building (Library Media Center)");
-
-  const library = screen.getByRole("button", { name: "Library, filter" });
-  const food = screen.getByRole("button", { name: "Food, filter" });
-  expect(library).toBeSelected();
-
-  await fireEvent.press(food);
-
-  expect(food).toBeSelected();
-  expect(library).not.toBeSelected();
+  const filter = (name: string) =>
+    fireEvent.press(screen.getByRole("button", { name: name + ", filter" }));
+  await filter("Library");
+  expect(screen.getAllByTestId(/^building-pin-/)).toHaveLength(1);
+  expect(screen.getByTestId("building-pin-D")).toBeOnTheScreen();
+  await filter("Food");
+  expect(screen.getAllByTestId(/^building-pin-/)).toHaveLength(1);
+  expect(screen.getByTestId("building-pin-C")).toBeOnTheScreen();
+  expect(
+    screen.getByRole("button", { name: "Directions to Student Union" }),
+  ).toBeOnTheScreen();
+  await filter("Restrooms");
+  expect(screen.getAllByTestId(/^building-pin-/)).toHaveLength(2);
+  expect(screen.queryByTestId("building-pin-D")).toBeNull();
+  await filter("Parking");
+  expect(screen.queryAllByTestId(/^building-pin-/)).toHaveLength(0);
+  expect(screen.getByTestId("parking-garage-pin")).toBeOnTheScreen();
+  await filter("Parking");
+  expect(screen.getAllByTestId(/^building-pin-/)).toHaveLength(3);
 });

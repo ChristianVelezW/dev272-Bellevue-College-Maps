@@ -1,4 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Speech from "expo-speech";
+import * as Haptics from "expo-haptics";
+import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import {
   createCampusQueryClient,
   restoreCampusCatalog,
@@ -28,6 +31,18 @@ import ReportIssue from "../app/report";
 import { createSavedPlace } from "@/api/savedPlaces";
 
 const mockReplace = jest.fn();
+jest.mock("expo-keep-awake", () => ({
+  activateKeepAwakeAsync: jest.fn().mockResolvedValue(undefined),
+  deactivateKeepAwake: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock("expo-speech", () => ({
+  speak: jest.fn(),
+  stop: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock("expo-haptics", () => ({
+  impactAsync: jest.fn().mockResolvedValue(undefined),
+  ImpactFeedbackStyle: { Light: "light" },
+}));
 const mockBack = jest.fn();
 const mockCanGoBack = jest.fn(() => false);
 let mockRoomId: string | string[] = "C-102";
@@ -171,6 +186,7 @@ jest.mock("react-native-safe-area-context", () => ({
 }));
 
 jest.mock("expo-router", () => ({
+  useIsFocused: () => true,
   Stack: { Screen: () => null },
   useLocalSearchParams: () => ({ roomId: mockRoomId, target: mockTarget }),
   useRouter: () => ({
@@ -301,7 +317,7 @@ describe("Secondary Route & Modal Smoke Tests (#19)", () => {
     const card = within(screen.getByTestId("turn-card"));
     expect(card.getByText("Turn left")).toBeOnTheScreen();
     expect(card.getByText("49 ft")).toBeOnTheScreen();
-    expect(screen.getByText("1 min · 254 ft")).toBeOnTheScreen();
+    expect(screen.getByText(/1 min · 254 ft · Arrive by \d/)).toBeOnTheScreen();
     expect(screen.getByText("Head toward Student Union")).toBeOnTheScreen();
     expect(screen.getByTestId("guidance-map").props.showsUserLocation).toBe(
       true,
@@ -339,6 +355,39 @@ describe("Secondary Route & Modal Smoke Tests (#19)", () => {
 
     expect(mockBack).toHaveBeenCalledTimes(1);
     expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  test("announces a nearby turn once and stops speech when guidance closes", async () => {
+    function nearTurn(distance: number) {
+      mockGuidance.mockReturnValue({
+        ...guiding,
+        progress: { ...progress, metersToNext: distance },
+      });
+    }
+    nearTurn(30);
+    const client = new QueryClient();
+    const view = () => (
+      <QueryClientProvider client={client}>
+        <NavigationScreen />
+      </QueryClientProvider>
+    );
+    const mounted = await render(view());
+    await screen.findByTestId("turn-card");
+    expect(activateKeepAwakeAsync).toHaveBeenCalledTimes(1);
+    const [tag] = jest.mocked(activateKeepAwakeAsync).mock.calls[0];
+    expect(Speech.speak).not.toHaveBeenCalled();
+    nearTurn(12);
+    await mounted.rerender(view());
+    await waitFor(() => expect(Speech.speak).toHaveBeenCalledWith("Turn left"));
+    nearTurn(7);
+    await mounted.rerender(view());
+    expect(Speech.speak).toHaveBeenCalledTimes(1);
+    expect(Haptics.impactAsync).toHaveBeenCalledTimes(1);
+    jest.mocked(Speech.stop).mockClear();
+    await mounted.unmount();
+    expect(Speech.stop).toHaveBeenCalled();
+    expect(deactivateKeepAwake).toHaveBeenCalledWith(tag);
+    client.clear();
   });
 
   test("room IDs and the step-free preference reach guidance", async () => {
