@@ -1,3 +1,12 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Speech from "expo-speech";
+import * as Haptics from "expo-haptics";
+import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
+import {
+  createCampusQueryClient,
+  restoreCampusCatalog,
+} from "@/lib/campusQueryClient";
+import { campusKeys } from "@/hooks/useCampusQueries";
 import { getBuildings } from "@/api/building";
 import { createIssueReport } from "@/api/reports";
 import { colors } from "@/constants/colors";
@@ -19,11 +28,27 @@ import { Alert, Linking, Pressable, Text } from "react-native";
 import NavigationScreen from "../app/navigate/[roomId]";
 import SavePlace from "../app/place/new";
 import ReportIssue from "../app/report";
+import { createSavedPlace } from "@/api/savedPlaces";
 
 const mockReplace = jest.fn();
+jest.mock("expo-keep-awake", () => ({
+  activateKeepAwakeAsync: jest.fn().mockResolvedValue(undefined),
+  deactivateKeepAwake: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock("expo-speech", () => ({
+  speak: jest.fn(),
+  stop: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock("expo-haptics", () => ({
+  impactAsync: jest.fn().mockResolvedValue(undefined),
+  ImpactFeedbackStyle: { Light: "light" },
+}));
 const mockBack = jest.fn();
+const mockCanGoBack = jest.fn(() => false);
 let mockRoomId: string | string[] = "C-102";
+let mockTarget: string | undefined;
 let mockAvoidStairs = false;
+let mockAccessibleOnly = false;
 
 const mockBuildings: CampusBuilding[] = [
   {
@@ -70,9 +95,16 @@ const mockBuildings: CampusBuilding[] = [
   },
 ];
 
+jest.mock("@react-native-async-storage/async-storage", () =>
+  jest.requireActual(
+    "@react-native-async-storage/async-storage/jest/async-storage-mock",
+  ),
+);
+
 jest.mock("@/context/CampusContext", () => ({
   useCampus: () => ({
     avoidStairs: mockAvoidStairs,
+    accessibleOnly: mockAccessibleOnly,
   }),
 }));
 
@@ -89,6 +121,10 @@ jest.mock("@/api/building", () => ({
 
 jest.mock("@/api/reports", () => ({
   createIssueReport: jest.fn(),
+}));
+
+jest.mock("@/api/savedPlaces", () => ({
+  createSavedPlace: jest.fn(),
 }));
 
 const route = shortestRoute(campusGraph, d.id, "C")!;
@@ -150,11 +186,13 @@ jest.mock("react-native-safe-area-context", () => ({
 }));
 
 jest.mock("expo-router", () => ({
+  useIsFocused: () => true,
   Stack: { Screen: () => null },
-  useLocalSearchParams: () => ({ roomId: mockRoomId }),
+  useLocalSearchParams: () => ({ roomId: mockRoomId, target: mockTarget }),
   useRouter: () => ({
     replace: mockReplace,
     back: mockBack,
+    canGoBack: mockCanGoBack,
   }),
   router: {
     back: () => mockBack(),
@@ -164,10 +202,14 @@ jest.mock("expo-router", () => ({
 beforeEach(() => {
   jest.clearAllMocks();
   mockRoomId = "C-102";
+  mockTarget = undefined;
   mockAvoidStairs = false;
+  mockAccessibleOnly = false;
+  mockCanGoBack.mockReturnValue(false);
   mockGuidance.mockReturnValue(guiding);
   jest.mocked(getBuildings).mockResolvedValue(mockBuildings);
   jest.mocked(createIssueReport).mockReset();
+  jest.mocked(createSavedPlace).mockReset();
 });
 
 async function renderWithQueryClient(component: React.ReactElement) {
@@ -190,6 +232,53 @@ async function renderWithQueryClient(component: React.ReactElement) {
 }
 
 describe("Secondary Route & Modal Smoke Tests (#19)", () => {
+  test("opens a saved room after a cold start and a failed catalog refresh", async () => {
+    await AsyncStorage.clear();
+    const online = createCampusQueryClient();
+    await online.fetchQuery({
+      queryKey: campusKeys.buildings,
+      queryFn: getBuildings,
+    });
+    online.clear();
+    const offline = createCampusQueryClient();
+    offline.setDefaultOptions({ queries: { retry: false, gcTime: 0 } });
+    await restoreCampusCatalog(offline);
+    mockRoomId = "room-key";
+    jest.mocked(getBuildings).mockRejectedValue(new Error("Offline"));
+    await render(
+      <QueryClientProvider client={offline}>
+        <NavigationScreen />
+      </QueryClientProvider>,
+    );
+    await waitFor(() =>
+      expect(offline.getQueryState(campusKeys.buildings)?.status).toBe("error"),
+    );
+    expect(screen.getByText("DIRECTIONS")).toBeOnTheScreen();
+    expect(mockGuidance).toHaveBeenCalledWith(
+      campusGraph,
+      "C",
+      "Student Union",
+      false,
+    );
+  });
+
+  test.each(["{", '[{"id":"C"}]'])(
+    "a damaged offline catalog allows a fresh fetch",
+    async (value) => {
+      jest.mocked(AsyncStorage.getItem).mockResolvedValueOnce(value);
+      const fresh = createCampusQueryClient();
+      await restoreCampusCatalog(fresh);
+      expect(fresh.getQueryData(campusKeys.buildings)).toBeUndefined();
+      expect(
+        await fresh.fetchQuery({
+          queryKey: campusKeys.buildings,
+          queryFn: getBuildings,
+        }),
+      ).toEqual(mockBuildings);
+      fresh.clear();
+    },
+  );
+
   test("NavigationScreen shows loading state while buildings are loading", async () => {
     jest
       .mocked(getBuildings)
@@ -227,8 +316,8 @@ describe("Secondary Route & Modal Smoke Tests (#19)", () => {
     );
     const card = within(screen.getByTestId("turn-card"));
     expect(card.getByText("Turn left")).toBeOnTheScreen();
-    expect(card.getByText("119 ft")).toBeOnTheScreen();
-    expect(screen.getByText("2 min · 401 ft")).toBeOnTheScreen();
+    expect(card.getByText("49 ft")).toBeOnTheScreen();
+    expect(screen.getByText(/1 min · 254 ft · Arrive by \d/)).toBeOnTheScreen();
     expect(screen.getByText("Head toward Student Union")).toBeOnTheScreen();
     expect(screen.getByTestId("guidance-map").props.showsUserLocation).toBe(
       true,
@@ -257,6 +346,50 @@ describe("Secondary Route & Modal Smoke Tests (#19)", () => {
     expect(mockReplace).toHaveBeenCalledWith("/");
   });
 
+  test("NavigationScreen navigates back on End Route when history exists", async () => {
+    mockCanGoBack.mockReturnValue(true);
+    await renderWithQueryClient(<NavigationScreen />);
+
+    expect(await screen.findByText("DIRECTIONS")).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole("button", { name: "End Route" }));
+
+    expect(mockBack).toHaveBeenCalledTimes(1);
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  test("announces a nearby turn once and stops speech when guidance closes", async () => {
+    function nearTurn(distance: number) {
+      mockGuidance.mockReturnValue({
+        ...guiding,
+        progress: { ...progress, metersToNext: distance },
+      });
+    }
+    nearTurn(30);
+    const client = new QueryClient();
+    const view = () => (
+      <QueryClientProvider client={client}>
+        <NavigationScreen />
+      </QueryClientProvider>
+    );
+    const mounted = await render(view());
+    await screen.findByTestId("turn-card");
+    expect(activateKeepAwakeAsync).toHaveBeenCalledTimes(1);
+    const [tag] = jest.mocked(activateKeepAwakeAsync).mock.calls[0];
+    expect(Speech.speak).not.toHaveBeenCalled();
+    nearTurn(12);
+    await mounted.rerender(view());
+    await waitFor(() => expect(Speech.speak).toHaveBeenCalledWith("Turn left"));
+    nearTurn(7);
+    await mounted.rerender(view());
+    expect(Speech.speak).toHaveBeenCalledTimes(1);
+    expect(Haptics.impactAsync).toHaveBeenCalledTimes(1);
+    jest.mocked(Speech.stop).mockClear();
+    await mounted.unmount();
+    expect(Speech.stop).toHaveBeenCalled();
+    expect(deactivateKeepAwake).toHaveBeenCalledWith(tag);
+    client.clear();
+  });
+
   test("room IDs and the step-free preference reach guidance", async () => {
     mockRoomId = ["room-key"];
     mockAvoidStairs = true;
@@ -267,6 +400,39 @@ describe("Secondary Route & Modal Smoke Tests (#19)", () => {
       "C",
       "Student Union",
       true,
+    );
+  });
+
+  test("Accessible Routes Only uses the step-free graph even with Avoid Stairs off", async () => {
+    mockAccessibleOnly = true;
+    await renderWithQueryClient(<NavigationScreen />);
+    expect(await screen.findByText("No stairs")).toBeOnTheScreen();
+    expect(mockGuidance).toHaveBeenCalledWith(
+      campusGraph,
+      "C",
+      "Student Union",
+      true,
+    );
+  });
+
+  test("building-only directions end at the entrance without room or floor instructions", async () => {
+    mockRoomId = "C";
+    mockTarget = "building";
+    jest
+      .mocked(getBuildings)
+      .mockResolvedValue([{ ...mockBuildings[0], rooms: [] }]);
+    mockGuidance.mockReturnValue({ ...guiding, status: "arrived" });
+    await renderWithQueryClient(<NavigationScreen />);
+    expect(
+      await screen.findByText("You’ve arrived at Student Union."),
+    ).toBeOnTheScreen();
+    expect(screen.getByText("Student Union entrance")).toBeOnTheScreen();
+    expect(screen.queryByText("INDOOR DIRECTIONS")).toBeNull();
+    expect(mockGuidance).toHaveBeenCalledWith(
+      campusGraph,
+      "C",
+      "Student Union",
+      false,
     );
   });
 
@@ -330,6 +496,20 @@ describe("Secondary Route & Modal Smoke Tests (#19)", () => {
       expect(screen.getByTestId("guidance-map").props.showsUserLocation).toBe(
         false,
       );
+  });
+
+  test("a disconnected destination explains that no walking route exists with stairs allowed", async () => {
+    mockGuidance.mockReturnValue({
+      ...guiding,
+      route: null,
+      maneuvers: [],
+      progress: null,
+      status: "no-route",
+    });
+    await renderWithQueryClient(<NavigationScreen />);
+    expect(
+      await screen.findByText("No walking route to this building."),
+    ).toBeOnTheScreen();
   });
 
   test("manual directions draw the full route and step forward and back without GPS", async () => {
@@ -428,8 +608,8 @@ describe("Secondary Route & Modal Smoke Tests (#19)", () => {
     const { mockCamera } = jest.requireMock("react-native-maps");
     const start = route.coordinates[0];
     const nearStart = {
-      latitude: (start.latitude + midpoint.latitude) / 2,
-      longitude: (start.longitude + midpoint.longitude) / 2,
+      latitude: start.latitude + (midpoint.latitude - start.latitude) / 5,
+      longitude: start.longitude + (midpoint.longitude - start.longitude) / 5,
     };
     function fix(position: typeof start) {
       mockGuidance.mockReturnValue({
@@ -515,15 +695,134 @@ describe("Secondary Route & Modal Smoke Tests (#19)", () => {
     );
   });
 
-  test("SavePlace modal renders disabled Save button and dismisses on Cancel", async () => {
-    jest
-      .mocked(getBuildings)
-      .mockImplementationOnce(() => new Promise(() => {}));
+  test("SavePlace blocks submission and displays inline validation errors for invalid inputs", async () => {
     await renderWithQueryClient(<SavePlace />);
 
-    expect(screen.getByRole("button", { name: "Save Place" })).toBeDisabled();
-    await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
+    await screen.findByLabelText("Select a Building");
+    const saveButton = await screen.findByRole("button", {
+      name: "Save Place",
+    });
+    await fireEvent.press(saveButton);
+
+    expect(screen.getByText("Please select a building")).toBeOnTheScreen();
+    expect(screen.getByText("Please enter a location name")).toBeOnTheScreen();
+    expect(screen.getByText("Please select a location type")).toBeOnTheScreen();
+    expect(createSavedPlace).not.toHaveBeenCalled();
+
+    await fireEvent.changeText(
+      screen.getByPlaceholderText("Ex: Quiet Study Area"),
+      "A".repeat(61),
+    );
+    await fireEvent.changeText(
+      screen.getByPlaceholderText("Add additional information..."),
+      "B".repeat(251),
+    );
+    await fireEvent.press(saveButton);
+
+    expect(
+      screen.getByText("Location name cannot exceed 60 characters"),
+    ).toBeOnTheScreen();
+    expect(
+      screen.getByText("Notes cannot exceed 250 characters"),
+    ).toBeOnTheScreen();
+    expect(createSavedPlace).not.toHaveBeenCalled();
+  });
+
+  test("SavePlace submits valid place data, shows confirmation alert, and navigates back", async () => {
+    jest.mocked(createSavedPlace).mockResolvedValueOnce({
+      id: "sp-99",
+      building_id: "C",
+      room_id: "room-key",
+      label: "Quiet Corner",
+      location_type: "Study Spot",
+      notes: "Near outlets",
+      created_at: "2026-12-06T12:00:00.000Z",
+    });
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+
+    await renderWithQueryClient(<SavePlace />);
+
+    await fireEvent.press(await screen.findByLabelText("Select a Building"));
+    await fireEvent.press(screen.getByLabelText("Select a Room"));
+    await fireEvent.changeText(
+      screen.getByPlaceholderText("Ex: Quiet Study Area"),
+      "  Quiet Corner  ",
+    );
+    await fireEvent.press(screen.getByRole("button", { name: "Study Spot" }));
+    await fireEvent.changeText(
+      screen.getByPlaceholderText("Add additional information..."),
+      "  Near outlets  ",
+    );
+
+    await fireEvent.press(screen.getByRole("button", { name: "Save Place" }));
+
+    await waitFor(() => {
+      expect(createSavedPlace).toHaveBeenCalledWith(
+        {
+          building_id: "C",
+          room_id: "room-key",
+          label: "Quiet Corner",
+          location_type: "Study Spot",
+          notes: "Near outlets",
+        },
+        expect.anything(),
+      );
+    });
+    expect(alertSpy).toHaveBeenCalledWith(
+      "Place Saved!",
+      "Your location has been saved successfully!",
+      expect.any(Array),
+    );
+
+    const buttons = alertSpy.mock.calls[0][2];
+    buttons?.[0]?.onPress?.();
     expect(mockBack).toHaveBeenCalledTimes(1);
+    alertSpy.mockRestore();
+  });
+
+  test("SavePlace surfaces an error message and alert when submission fails", async () => {
+    jest
+      .mocked(createSavedPlace)
+      .mockRejectedValueOnce(new Error("Failed to save place"));
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+
+    await renderWithQueryClient(<SavePlace />);
+
+    await fireEvent.press(await screen.findByLabelText("Select a Building"));
+    await fireEvent.changeText(
+      screen.getByPlaceholderText("Ex: Quiet Study Area"),
+      "Library Study Table",
+    );
+    await fireEvent.press(screen.getByRole("button", { name: "Study Spot" }));
+
+    await fireEvent.press(screen.getByRole("button", { name: "Save Place" }));
+
+    expect(await screen.findByText("Failed to save place")).toBeOnTheScreen();
+    expect(alertSpy).toHaveBeenCalledWith(
+      "Unable to Save Location",
+      "Failed to save place",
+    );
+    expect(mockBack).not.toHaveBeenCalled();
+    alertSpy.mockRestore();
+  });
+
+  test("SavePlace disables Save on building fetch failure and recovers on Retry", async () => {
+    jest
+      .mocked(getBuildings)
+      .mockRejectedValueOnce(new Error("Offline"))
+      .mockResolvedValueOnce(mockBuildings);
+
+    await renderWithQueryClient(<SavePlace />);
+
+    expect(
+      await screen.findByText("Unable to load buildings."),
+    ).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Save Place" })).toBeDisabled();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Retry" }));
+
+    expect(await screen.findByLabelText("Select a Building")).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Save Place" })).toBeEnabled();
   });
 
   test("ReportIssue modal renders category filters, disabled Submit button, and dismisses on Cancel", async () => {
@@ -577,6 +876,7 @@ describe("Secondary Route & Modal Smoke Tests (#19)", () => {
       building_id: "C",
       room_id: null,
       description: "The elevator near the main entrance is out of service.",
+      photo_path: null,
       created_at: "2026-11-29T12:00:00.000Z",
     });
     const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});

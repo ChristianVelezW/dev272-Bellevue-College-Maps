@@ -32,7 +32,7 @@ export function PrimaryButton({
   const isDisabled = disabled || isLoading;
 
   const getBackgroundColor = () => {
-    if (isDisabled) return "#9ca3af";
+    if (isDisabled) return colors.disabled;
     if (variant === "secondary") return colors.tint;
     if (variant === "danger") return colors.danger;
     return colors.brand;

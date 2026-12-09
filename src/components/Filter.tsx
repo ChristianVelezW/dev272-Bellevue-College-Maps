@@ -45,8 +45,11 @@ export function Filter({ label, isSelected, onPress, iconName }: FilterProps) {
 
 const styles = StyleSheet.create({
   tag: {
+    minHeight: 44,
+    minWidth: 44,
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 20,

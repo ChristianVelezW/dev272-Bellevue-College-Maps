@@ -1,5 +1,8 @@
+import { DirectionsButton } from "@/components/DirectionsButton";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import Ionicons from "@expo/vector-icons/Ionicons";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import {
   ActivityIndicator,
@@ -11,37 +14,59 @@ import {
   Text,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors } from "../../constants/colors";
 import { useCampus } from "../../context/CampusContext";
 import {
+  campusKeys,
   useBuildingsQuery,
   useSavedPlacesQuery,
 } from "../../hooks/useCampusQueries";
 
-export default function ProfileScreen() {
-  const router = useRouter();
+export { ErrorFallback as ErrorBoundary } from "@/components/ErrorBoundary";
 
+export default function ProfileScreen() {
+  const queryClient = useQueryClient();
+
+  return (
+    <ErrorBoundary
+      onReset={() => {
+        void queryClient.resetQueries({ queryKey: campusKeys.buildings });
+        void queryClient.resetQueries({ queryKey: campusKeys.savedPlaces });
+      }}
+    >
+      <ProfileScreenContent />
+    </ErrorBoundary>
+  );
+}
+function ProfileScreenContent() {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { accessibleOnly, setAccessibleOnly, avoidStairs, setAvoidStairs } =
     useCampus();
 
   const {
-    data: buildings = [],
+    data: buildingsData,
     isLoading: isBuildingsLoading,
     isError: isBuildingsError,
     refetch: refetchBuildings,
     isRefetching: isBuildingsRefetching,
   } = useBuildingsQuery();
+  const buildings = buildingsData ?? [];
 
   const {
-    data: savedPlaceRefs = [],
+    data: savedPlaceRefsData,
     isLoading: isSavedPlacesLoading,
     isError: isSavedPlacesError,
     refetch: refetchSavedPlaces,
     isRefetching: isSavedPlacesRefetching,
   } = useSavedPlacesQuery();
+  const savedPlaceRefs = savedPlaceRefsData ?? [];
 
   const isLoading = isBuildingsLoading || isSavedPlacesLoading;
   const isError = isBuildingsError || isSavedPlacesError;
+  const showError =
+    isError && buildings.length === 0 && savedPlaceRefs.length === 0;
   const isRefreshing =
     (isBuildingsRefetching || isSavedPlacesRefetching) && !isLoading;
 
@@ -58,6 +83,7 @@ export default function ProfileScreen() {
         id: place.id,
         buildingId: building.id,
         buildingCode: building.code,
+        roomId: room?.id,
         locationName: place.label?.trim() || room?.name || building.name,
         roomNumber: room?.number ?? "Building",
         floor: room?.floor ?? 1,
@@ -68,7 +94,10 @@ export default function ProfileScreen() {
   return (
     <ScrollView
       testID="profile-scroll"
-      contentContainerStyle={styles.container}
+      contentContainerStyle={[
+        styles.container,
+        { paddingTop: insets.top + 20 },
+      ]}
       refreshControl={
         <RefreshControl
           refreshing={isRefreshing}
@@ -89,7 +118,7 @@ export default function ProfileScreen() {
             <ActivityIndicator size="small" color={colors.brand} />
             <Text style={styles.stateText}>Loading saved places...</Text>
           </View>
-        ) : isError ? (
+        ) : showError ? (
           <View style={styles.stateBox}>
             <Text style={styles.stateText}>
               Could not load your saved places. Check your connection and try
@@ -99,6 +128,7 @@ export default function ProfileScreen() {
               label="Retry"
               accessibilityLabel="Retry loading saved places"
               iconName="refresh"
+              isLoading={isBuildingsRefetching || isSavedPlacesRefetching}
               onPress={() => {
                 void refetchBuildings();
                 void refetchSavedPlaces();
@@ -119,27 +149,36 @@ export default function ProfileScreen() {
               contentContainerStyle={styles.savedPlacesContainer}
             >
               {savedPlaces.map((place) => (
-                <Pressable
-                  key={place.id}
-                  style={styles.placeCard}
-                  onPress={() =>
-                    router.push({
-                      pathname: "/building/[id]",
-                      params: {
-                        id: place.buildingId,
-                        floor: String(place.floor),
-                      },
-                    })
-                  }
-                >
-                  <View style={styles.buildingLetterContainer}>
-                    <Text style={styles.buildingLetter}>
-                      {place.buildingCode}
-                    </Text>
-                  </View>
-                  <Text style={styles.placeName}>{place.locationName}</Text>
-                  <Text style={styles.roomNumber}>{place.roomNumber}</Text>
-                </Pressable>
+                <View key={place.id} style={styles.placeCard}>
+                  <Pressable
+                    style={styles.placeDetails}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Details for ${place.locationName}`}
+                    onPress={() =>
+                      router.push({
+                        pathname: "/building/[id]",
+                        params: {
+                          id: place.buildingId,
+                          floor: String(place.floor),
+                          roomId: place.roomId,
+                        },
+                      })
+                    }
+                  >
+                    <View style={styles.buildingLetterContainer}>
+                      <Text style={styles.buildingLetter}>
+                        {place.buildingCode}
+                      </Text>
+                    </View>
+                    <Text style={styles.placeName}>{place.locationName}</Text>
+                    <Text style={styles.roomNumber}>{place.roomNumber}</Text>
+                  </Pressable>
+                  <DirectionsButton
+                    buildingId={place.buildingId}
+                    roomId={place.roomId}
+                    name={place.locationName}
+                  />
+                </View>
               ))}
               {/* Add a Place */}
               <Pressable
@@ -166,7 +205,7 @@ export default function ProfileScreen() {
             accessibilityLabel="Accessible Routes Only"
             value={accessibleOnly}
             onValueChange={setAccessibleOnly}
-            trackColor={{ false: "#646464", true: colors.brand }}
+            trackColor={{ false: colors.neutral, true: colors.brand }}
           />
         </View>
         <View style={styles.settingRow}>
@@ -177,7 +216,7 @@ export default function ProfileScreen() {
             accessibilityLabel="Avoid Stairs"
             value={avoidStairs}
             onValueChange={setAvoidStairs}
-            trackColor={{ false: "#646464", true: colors.brand }}
+            trackColor={{ false: colors.neutral, true: colors.brand }}
           />
         </View>
       </View>
@@ -189,7 +228,7 @@ export default function ProfileScreen() {
           onPress={() => router.push("/report")}
         >
           <Text style={styles.reportText}>Report an Issue</Text>
-          <Ionicons name="chevron-forward" size={22} color={"#6b7280"} />
+          <Ionicons name="chevron-forward" size={22} color={colors.handle} />
         </Pressable>
       </View>
     </ScrollView>
@@ -200,7 +239,6 @@ const styles = StyleSheet.create({
   container: {
     flexGrow: 1,
     padding: 20,
-    paddingTop: 60,
     gap: 28,
     backgroundColor: colors.white,
   },
@@ -246,11 +284,14 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: colors.tintBorder,
     borderRadius: 12,
-    padding: 12,
+    padding: 6,
+    backgroundColor: colors.white,
+  },
+  placeDetails: {
+    padding: 6,
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
-    backgroundColor: colors.white,
   },
   buildingLetterContainer: {
     width: 58,

@@ -1,17 +1,22 @@
 import { getBuildings } from "@/api/building";
 import { createIssueReport } from "@/api/reports";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Filter } from "@/components/Filter";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { colors } from "@/constants/colors";
+import { campusKeys } from "@/hooks/useCampusQueries";
 import { ReportCategory } from "@/types/campus";
 import { Ionicons } from "@expo/vector-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
 import { useState } from "react";
 import {
   Alert,
+  Image,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -19,6 +24,8 @@ import {
   View,
 } from "react-native";
 import { Dropdown } from "react-native-element-dropdown";
+
+export { ErrorFallback as ErrorBoundary } from "@/components/ErrorBoundary";
 
 const REPORT_FILTER: ReportCategory[] = [
   "Bug",
@@ -29,10 +36,26 @@ const REPORT_FILTER: ReportCategory[] = [
 
 export default function ReportIssue() {
   const queryClient = useQueryClient();
+
+  return (
+    <ErrorBoundary
+      onReset={() => {
+        void queryClient.resetQueries({ queryKey: campusKeys.buildings });
+      }}
+    >
+      <ReportIssueContent />
+    </ErrorBoundary>
+  );
+}
+
+function ReportIssueContent() {
+  const queryClient = useQueryClient();
   const [activeFilter, setActiveFilter] = useState<ReportCategory | "">("");
   const [buildingId, setBuildingId] = useState("");
   const [roomId, setRoomId] = useState("");
   const [description, setDescription] = useState("");
+  const [selectedPhoto, setSelectedPhoto] =
+    useState<ImagePicker.ImagePickerAsset | null>(null);
   const [errors, setErrors] = useState({
     category: "",
     buildingId: "",
@@ -117,16 +140,52 @@ export default function ReportIssue() {
     return !Object.values(newErrors).some((error) => error !== "");
   };
 
+  const handleAddPhoto = async () => {
+    try {
+      const permission =
+        await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert(
+          "Permission Required",
+          "Please allow access to your photo library to attach an image.",
+        );
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        allowsEditing: true,
+        quality: 0.8,
+      });
+      if (!result.canceled && result.assets.length > 0) {
+        setSelectedPhoto(result.assets[0]);
+      }
+    } catch {
+      Alert.alert(
+        "Unable to Select Photo",
+        "Something went wrong while opening your photo library.",
+      );
+    }
+  };
+
   const handleSubmit = () => {
     if (mutation.isPending) return;
-
     if (!validateForm() || !activeFilter) return;
-
     mutation.mutate({
       category: activeFilter,
       building_id: buildingId,
       room_id: roomId || null,
       description: description.trim(),
+      ...(selectedPhoto
+        ? {
+            photo: {
+              uri: selectedPhoto.uri,
+              mimeType: selectedPhoto.mimeType,
+              fileName: selectedPhoto.fileName,
+              file: selectedPhoto.file,
+            },
+          }
+        : {}),
     });
   };
 
@@ -156,7 +215,6 @@ export default function ReportIssue() {
           Wrong room, closed entrance, or broken elevator?{"\n"}
           Tell us so that the map stays accurate.
         </Text>
-
         {/* Issue Type */}
         <View style={styles.section}>
           <Text style={styles.label}>Issue Type *</Text>
@@ -180,7 +238,6 @@ export default function ReportIssue() {
             <Text style={styles.fieldError}>{errors.category}</Text>
           ) : null}
         </View>
-
         {/* Building */}
         <View style={styles.section}>
           <Text style={styles.label}>Building *</Text>
@@ -214,12 +271,18 @@ export default function ReportIssue() {
             <Text style={styles.fieldError}>{errors.buildingId}</Text>
           ) : null}
         </View>
-
         {/* Optional Room */}
         <View style={styles.section}>
           <Text style={styles.label}>Room (Optional)</Text>
           <Dropdown
-            style={[styles.dropdown, !buildingId && styles.disableDropdown]}
+            style={[
+              styles.dropdown,
+              (!buildingId ||
+                buildingsLoading ||
+                buildingsError ||
+                roomOptions.length === 0) &&
+                styles.disableDropdown,
+            ]}
             data={roomOptions}
             labelField="label"
             valueField="value"
@@ -231,7 +294,12 @@ export default function ReportIssue() {
                   : "Select a Room"
             }
             value={roomId}
-            disable={!buildingId || buildingsLoading || buildingsError}
+            disable={
+              !buildingId ||
+              buildingsLoading ||
+              buildingsError ||
+              roomOptions.length === 0
+            }
             onChange={(item) => setRoomId(item.value)}
           />
           {selectedBuilding && (
@@ -240,7 +308,6 @@ export default function ReportIssue() {
             </Text>
           )}
         </View>
-
         {/* Description */}
         <View style={styles.section}>
           <Text style={styles.label}>Description *</Text>
@@ -255,9 +322,7 @@ export default function ReportIssue() {
             value={description}
             onChangeText={(text) => {
               setDescription(text);
-
               const length = text.trim().length;
-
               setErrors((previous) => {
                 if (!previous.description) return previous;
                 return {
@@ -279,18 +344,58 @@ export default function ReportIssue() {
           ) : null}
           <Text style={styles.characterCount}>{description.length}/300</Text>
         </View>
-
         {/* Add Photo Section */}
         <View style={styles.section}>
           <Text style={styles.label}>Photo (Optional)</Text>
-          <View style={styles.photoBox}>
-            <View style={styles.photoContent}>
-              <Ionicons name="camera-outline" size={18} color={colors.brand} />
-              <Text style={styles.photoLabel}>Add a Photo (optional)</Text>
+          {selectedPhoto ? (
+            <View style={styles.photoPreviewContainer}>
+              <Image
+                source={{ uri: selectedPhoto.uri }}
+                style={styles.photoPreview}
+                resizeMode="cover"
+              />
+              <View style={styles.photoActions}>
+                <Pressable style={styles.photoAction} onPress={handleAddPhoto}>
+                  <Ionicons
+                    name="camera-outline"
+                    size={17}
+                    color={colors.brand}
+                  />
+                  <Text style={styles.photoActionText}>Change Photo</Text>
+                </Pressable>
+                <Pressable
+                  style={styles.photoAction}
+                  onPress={() => setSelectedPhoto(null)}
+                >
+                  <Ionicons
+                    name="trash-outline"
+                    size={17}
+                    color={colors.danger}
+                  />
+                  <Text
+                    style={[styles.photoActionText, { color: colors.danger }]}
+                  >
+                    Remove
+                  </Text>
+                </Pressable>
+              </View>
             </View>
-          </View>
+          ) : (
+            <Pressable style={styles.photoBox} onPress={handleAddPhoto}>
+              <View style={styles.photoContent}>
+                <Ionicons
+                  name="camera-outline"
+                  size={20}
+                  color={colors.brand}
+                />
+                <Text style={styles.photoLabel}>Add a Photo (optional)</Text>
+              </View>
+            </Pressable>
+          )}
+          <Text style={styles.helperText}>
+            Attach a photo to help clarify the issue
+          </Text>
         </View>
-
         {/* Submission Error */}
         {mutation.isError && (
           <Text style={styles.errorText}>
@@ -298,7 +403,6 @@ export default function ReportIssue() {
               "Unable to submit your report. Please try again."}
           </Text>
         )}
-
         {/* Buttons */}
         <PrimaryButton
           label="Submit Report"
@@ -420,6 +524,36 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "500",
     color: colors.secondaryText,
+  },
+  photoPreviewContainer: {
+    borderWidth: 1,
+    borderColor: colors.tintBorder,
+    borderRadius: 12,
+    padding: 10,
+    gap: 10,
+    backgroundColor: colors.white,
+  },
+  photoPreview: {
+    width: "100%",
+    height: 200,
+    borderRadius: 8,
+    backgroundColor: colors.surface,
+  },
+  photoActions: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  photoAction: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    padding: 6,
+  },
+  photoActionText: {
+    fontSize: 13,
+    fontWeight: "500",
+    color: colors.brand,
   },
   errorInput: {
     borderColor: colors.danger,

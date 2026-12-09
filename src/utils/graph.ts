@@ -1,4 +1,4 @@
-import type { CampusGraph, Coordinate, PathNode } from "@/types/campus";
+import type { CampusGraph, PathNode } from "@/types/campus";
 import { distanceMeters } from "@/utils/geo";
 
 type Position = readonly [longitude: number, latitude: number, ...number[]];
@@ -16,41 +16,10 @@ export type CampusPathCollection = {
   }[];
 };
 
-const mergeRadiusMeters = 3;
-
 function isPosition(value: unknown): value is Position {
   return (
     Array.isArray(value) && value.length >= 2 && value.every(Number.isFinite)
   );
-}
-
-function toCoordinate([longitude, latitude]: Position): Coordinate {
-  return { latitude, longitude };
-}
-
-function nearbyNode(graph: CampusGraph, coordinate: Coordinate) {
-  let nearest: PathNode | undefined;
-  let bestDistance = Infinity;
-  for (const node of graph.nodes.values()) {
-    const distance = distanceMeters(node.coordinate, coordinate);
-    if (distance <= mergeRadiusMeters && distance < bestDistance) {
-      nearest = node;
-      bestDistance = distance;
-    }
-  }
-  return nearest;
-}
-
-function walkwayNode(graph: CampusGraph, position: Position): PathNode {
-  const coordinate = toCoordinate(position);
-  const existing = nearbyNode(graph, coordinate);
-  if (existing) return existing;
-
-  const id = graph.nodes.size;
-  const node = { id, coordinate };
-  graph.nodes.set(id, node);
-  graph.neighbors.set(id, []);
-  return node;
 }
 
 export function buildGraph(data: CampusPathCollection): {
@@ -58,6 +27,19 @@ export function buildGraph(data: CampusPathCollection): {
   problems: string[];
 } {
   const graph: CampusGraph = { nodes: new Map(), neighbors: new Map() };
+  const byPosition = new Map<string, PathNode>();
+  function walkwayNode([longitude, latitude]: Position) {
+    const key = `${longitude},${latitude}`;
+    let node = byPosition.get(key);
+    if (!node) {
+      const id = graph.nodes.size;
+      node = { id, coordinate: { longitude, latitude } };
+      byPosition.set(key, node);
+      graph.nodes.set(id, node);
+      graph.neighbors.set(id, []);
+    }
+    return node;
+  }
   const problems: string[] = [];
 
   if (data.type !== "FeatureCollection") {
@@ -94,7 +76,7 @@ export function buildGraph(data: CampusPathCollection): {
 
     let previous: PathNode | undefined;
     for (const position of coordinates) {
-      const node = walkwayNode(graph, position);
+      const node = walkwayNode(position);
       if (previous && previous.id !== node.id) {
         const edge = {
           from: previous.id,
@@ -130,10 +112,11 @@ export function buildGraph(data: CampusPathCollection): {
       continue;
     }
     if (!hasBuildingId) continue;
-    const node = nearbyNode(graph, toCoordinate(geometry.coordinates));
+    const [longitude, latitude] = geometry.coordinates;
+    const node = byPosition.get(`${longitude},${latitude}`);
     if (!node) {
       problems.push(
-        `Entrance ${buildingId} (feature ${index}) has no walkway node within ${mergeRadiusMeters} m.`,
+        `Entrance ${buildingId} (feature ${index}) must share a walkway vertex.`,
       );
       continue;
     }

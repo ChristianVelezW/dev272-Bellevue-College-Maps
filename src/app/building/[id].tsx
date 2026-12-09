@@ -1,4 +1,8 @@
+import { BuildingMapHeader } from "@/components/BuildingMapHeader";
+import { FloorDiagram } from "@/components/FloorDiagram";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { PrimaryButton } from "@/components/PrimaryButton";
+import { useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
@@ -14,52 +18,23 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LocationRow } from "../../components/LocationRow";
 import { colors } from "../../constants/colors";
-import { useBuildingQuery } from "../../hooks/useCampusQueries";
+import { useCampus } from "../../context/CampusContext";
+import { campusKeys, useBuildingQuery } from "../../hooks/useCampusQueries";
 import { CampusBuilding } from "../../types/campus";
 
-function Placeholder({
-  label,
-  photo = false,
-}: {
-  label: string;
-  photo?: boolean;
-}) {
-  return (
-    <View style={[styles.placeholder, photo && styles.photo]}>
-      <Image
-        source={require("../../../assets/building-detail/placeholder-diagonal-down.svg")}
-        style={StyleSheet.absoluteFill}
-        contentFit="fill"
-        accessibilityElementsHidden
-      />
-      <Image
-        source={require("../../../assets/building-detail/placeholder-diagonal-up.svg")}
-        style={StyleSheet.absoluteFill}
-        contentFit="fill"
-        accessibilityElementsHidden
-      />
-      <View style={styles.placeholderPill}>
-        <Text style={styles.placeholderText}>{label}</Text>
-      </View>
-    </View>
-  );
-}
+export { ErrorFallback as ErrorBoundary } from "@/components/ErrorBoundary";
 
 export default function BuildingDetailScreen() {
-  const { id, floor } = useLocalSearchParams<{
+  const { id, floor, roomId } = useLocalSearchParams<{
     id?: string | string[];
     floor?: string | string[];
+    roomId?: string | string[];
   }>();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const buildingId = Array.isArray(id) ? id[0] : id;
-
-  const {
-    data: building,
-    isLoading,
-    isError,
-    refetch,
-    isRefetching,
-  } = useBuildingQuery(buildingId);
+  const requestedRoomId = Array.isArray(roomId) ? roomId[0] : roomId;
+  const requestedFloor = Array.isArray(floor) ? floor[0] : floor;
 
   const goBack = () => {
     if (router.canGoBack()) {
@@ -103,87 +78,142 @@ export default function BuildingDetailScreen() {
           ),
         }}
       />
-      {isLoading && !building ? (
-        <View style={styles.fallbackContainer}>
-          <ActivityIndicator size="large" color={colors.brand} />
-          <Text style={[styles.subtitle, styles.fallbackText]}>
-            Loading building details...
-          </Text>
-        </View>
-      ) : isError && !building ? (
-        <View style={styles.fallbackContainer}>
-          <View style={styles.letterBadge}>
-            <Text style={styles.letter}>!</Text>
-          </View>
-          <Text style={styles.title}>Could not load building</Text>
-          <Text style={[styles.subtitle, styles.fallbackText]}>
-            We couldn’t load this campus building. Check your connection and try
-            again.
-          </Text>
-          <PrimaryButton
-            label="Retry"
-            accessibilityLabel="Retry loading building details"
-            iconName="refresh"
-            onPress={() => refetch()}
-            style={styles.fallbackButton}
-          />
-        </View>
-      ) : building ? (
-        <BuildingContent
-          key={`${building.id}-${floor}`}
-          building={building}
-          initialFloor={Number(Array.isArray(floor) ? floor[0] : floor) || 1}
-          isRefreshing={isRefetching && !isLoading}
-          onRefresh={() => {
-            void refetch();
-          }}
+      <ErrorBoundary
+        onReset={() => {
+          void queryClient.resetQueries({
+            queryKey: campusKeys.building(buildingId ?? ""),
+          });
+        }}
+      >
+        <BuildingDetailScreenContent
+          buildingId={buildingId}
+          requestedFloor={requestedFloor}
+          requestedRoomId={requestedRoomId}
         />
-      ) : (
-        <View style={styles.fallbackContainer}>
-          <View style={styles.letterBadge}>
-            <Text style={styles.letter}>?</Text>
-          </View>
-          <Text style={styles.title}>Building not found</Text>
-          <Text style={[styles.subtitle, styles.fallbackText]}>
-            We couldn’t find this campus building. Go back to Search to find a
-            building or room.
-          </Text>
-          <PrimaryButton
-            label={"Back to Search"}
-            onPress={() => router.replace("/search")}
-            style={styles.fallbackButton}
-          />
-        </View>
-      )}
+      </ErrorBoundary>
     </View>
   );
 }
 
+function BuildingDetailScreenContent({
+  buildingId,
+  requestedFloor,
+  requestedRoomId,
+}: {
+  buildingId?: string;
+  requestedFloor?: string;
+  requestedRoomId?: string;
+}) {
+  const router = useRouter();
+  const {
+    data: building,
+    isLoading,
+    isError,
+    refetch,
+    isRefetching,
+  } = useBuildingQuery(buildingId);
+
+  if (isLoading && !building) {
+    return (
+      <View style={styles.fallbackContainer}>
+        <ActivityIndicator size="large" color={colors.brand} />
+        <Text style={[styles.subtitle, styles.fallbackText]}>
+          Loading building details...
+        </Text>
+      </View>
+    );
+  }
+
+  if (isError && !building) {
+    return (
+      <View style={styles.fallbackContainer}>
+        <View style={styles.letterBadge}>
+          <Text style={styles.letter}>!</Text>
+        </View>
+        <Text style={styles.title}>Could not load building</Text>
+        <Text style={[styles.subtitle, styles.fallbackText]}>
+          We couldn’t load this campus building. Check your connection and try
+          again.
+        </Text>
+        <PrimaryButton
+          label="Retry"
+          accessibilityLabel="Retry loading building details"
+          iconName="refresh"
+          onPress={() => refetch()}
+          style={styles.fallbackButton}
+        />
+      </View>
+    );
+  }
+
+  if (building) {
+    return (
+      <BuildingContent
+        key={`${building.id}-${requestedFloor}-${requestedRoomId}`}
+        building={building}
+        initialFloor={requestedFloor ? Number(requestedFloor) : undefined}
+        requestedRoomId={requestedRoomId}
+        isRefreshing={isRefetching && !isLoading}
+        onRefresh={() => {
+          void refetch();
+        }}
+      />
+    );
+  }
+
+  return (
+    <View style={styles.fallbackContainer}>
+      <View style={styles.letterBadge}>
+        <Text style={styles.letter}>?</Text>
+      </View>
+      <Text style={styles.title}>Building not found</Text>
+      <Text style={[styles.subtitle, styles.fallbackText]}>
+        We couldn’t find this campus building. Go back to Search to find a
+        building or room.
+      </Text>
+      <PrimaryButton
+        label={"Back to Search"}
+        onPress={() => router.replace("/search")}
+        style={styles.fallbackButton}
+      />
+    </View>
+  );
+}
 function BuildingContent({
   building,
   initialFloor,
+  requestedRoomId,
   isRefreshing,
   onRefresh,
 }: {
   building: CampusBuilding;
   initialFloor?: number;
+  requestedRoomId?: string;
   isRefreshing: boolean;
   onRefresh: () => void;
 }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { accessibleOnly, avoidStairs } = useCampus();
+  const requestedRoom = building.rooms.find(
+    (room) =>
+      room.id === requestedRoomId && (!accessibleOnly || room.is_accessible),
+  );
+  const firstFloor = requestedRoom?.floor ?? initialFloor ?? 1;
   const [selectedFloor, setSelectedFloor] = useState(
-    building.floors.includes(initialFloor ?? 1)
-      ? (initialFloor ?? 1)
-      : building.floors[0],
+    building.floors.includes(firstFloor) ? firstFloor : building.floors[0],
   );
   const activeFloor = building.floors.includes(selectedFloor)
     ? selectedFloor
     : building.floors[0];
   const roomsOnFloor = building.rooms.filter(
-    (room) => room.floor === activeFloor,
+    (room) =>
+      room.floor === activeFloor && (!accessibleOnly || room.is_accessible),
   );
-  const primaryRoom = roomsOnFloor[0];
+  const primaryRoom =
+    requestedRoom && requestedRoom.floor === activeFloor
+      ? requestedRoom
+      : roomsOnFloor[0];
   const navigateToRoom = (roomId: string) =>
     router.push({ pathname: "/navigate/[roomId]", params: { roomId } });
 
@@ -202,7 +232,7 @@ function BuildingContent({
           />
         }
       >
-        <Placeholder label="Building photo" photo />
+        <BuildingMapHeader building={building} />
         <View
           style={[
             styles.content,
@@ -218,13 +248,6 @@ function BuildingContent({
               <Text style={styles.subtitle}>
                 {building.hours} · {building.walk_time}
               </Text>
-            </View>
-            <View style={styles.star}>
-              <Image
-                source={require("../../../assets/building-detail/star.svg")}
-                style={styles.starIcon}
-                accessibilityElementsHidden
-              />
             </View>
           </View>
           <View style={styles.tagRow}>
@@ -264,12 +287,14 @@ function BuildingContent({
               ))}
             </View>
           ) : null}
-          <Placeholder
-            label={
-              activeFloor === undefined
-                ? "Floor plan unavailable"
-                : `Floor plan · Floor ${activeFloor}${roomsOnFloor[0] ? ` (room ${roomsOnFloor[0].number.replace(`${building.code}-`, "")} highlighted)` : ""}`
-            }
+          <FloorDiagram
+            floors={building.floors}
+            selectedFloor={activeFloor}
+            roomNumber={primaryRoom?.number}
+            hasElevator={building.tags.some(
+              (tag) => tag.trim().toLowerCase() === "elevator",
+            )}
+            avoidStairs={avoidStairs || accessibleOnly}
           />
           <Text style={styles.sectionLabel} accessibilityRole="header">
             {activeFloor === undefined
@@ -293,7 +318,7 @@ function BuildingContent({
                     room.is_accessible ? `${room.type} · Accessible` : room.type
                   }
                   badge={room.number.replace(`${building.code}-`, "")}
-                  onPress={() => navigateToRoom(room.number)}
+                  onPress={() => navigateToRoom(room.id)}
                 />
               ))
             )}
@@ -314,7 +339,7 @@ function BuildingContent({
           <PrimaryButton
             label={`Directions to ${primaryRoom.number}`}
             iconName="navigate"
-            onPress={() => navigateToRoom(primaryRoom.number)}
+            onPress={() => navigateToRoom(primaryRoom.id)}
           />
         </View>
       ) : null}
@@ -345,13 +370,6 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   subtitle: { color: colors.secondaryText, fontSize: 14, lineHeight: 20 },
-  star: {
-    width: 22,
-    height: 22,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  starIcon: { width: 18.1042, height: 17.4625 },
   tagRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   tag: {
     minHeight: 34,
@@ -395,30 +413,6 @@ const styles = StyleSheet.create({
     fontWeight: "500",
   },
   floorTextActive: { color: colors.text, fontWeight: "600" },
-  placeholder: {
-    height: 120,
-    backgroundColor: colors.tint,
-    borderWidth: 1,
-    borderColor: colors.tintBorder,
-    justifyContent: "center",
-    alignItems: "center",
-    overflow: "hidden",
-  },
-  photo: { height: 150 },
-  placeholderPill: {
-    backgroundColor: colors.tint,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 6,
-    maxWidth: "100%",
-  },
-  placeholderText: {
-    color: colors.secondaryText,
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: "500",
-    textAlign: "center",
-  },
   sectionLabel: {
     color: colors.brand,
     fontSize: 13,

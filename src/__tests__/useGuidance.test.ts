@@ -115,6 +115,23 @@ test("permission stays asking until resolved and a denial never starts the watch
   expect(watch).not.toHaveBeenCalled();
 });
 
+test("an unavailable permission service reports a location error and recovers on foreground", async () => {
+  requestPermission.mockRejectedValue(
+    new Error("Location Services unavailable"),
+  );
+  jest
+    .mocked(Location.getForegroundPermissionsAsync)
+    .mockResolvedValue(granted);
+  const { result } = await start();
+  expect(result.current.status).toBe("location-unavailable");
+  expect(watch).not.toHaveBeenCalled();
+  await act(() =>
+    jest.mocked(AppState.addEventListener).mock.lastCall![1]("active"),
+  );
+  expect(result.current.status).toBe("locating");
+  expect(watch).toHaveBeenCalledTimes(1);
+});
+
 test("denial routes from D and returning from Settings starts live GPS after a grant", async () => {
   requestPermission.mockResolvedValue({
     ...granted,
@@ -131,12 +148,11 @@ test("denial routes from D and returning from Settings starts live GPS after a g
     (node) => node.entrance?.buildingId === "D",
   );
   expect(result.current.route?.coordinates[0]).toEqual(entrance?.coordinate);
-  expect(result.current.route?.lengthMeters).toBeCloseTo(128, 0);
+  expect(result.current.route?.lengthMeters).toBeCloseTo(93, 0);
   expect(result.current.maneuvers.map((step) => step.kind)).toEqual([
     "start",
     "left",
-    "slight-right",
-    "left",
+    "slight-left",
     "arrive",
   ]);
   expect(result.current.position).toBeNull();
@@ -305,4 +321,47 @@ test("a subscription that resolves after unmount is removed", async () => {
   await unmount();
   await act(() => resolve({ remove }));
   expect(remove).toHaveBeenCalledTimes(1);
+});
+
+test("a denied route skips an inaccessible D entrance when avoidStairs is enabled", async () => {
+  requestPermission.mockResolvedValue({
+    ...granted,
+    granted: false,
+    status: Location.PermissionStatus.DENIED,
+  });
+  const { graph: inaccessibleOriginGraph } = buildGraph({
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        geometry: { type: "LineString", coordinates: [west, east] },
+        properties: { stairs: false },
+      },
+      {
+        type: "Feature",
+        geometry: { type: "Point", coordinates: west },
+        properties: { buildingId: "D", accessible: false },
+      },
+      {
+        type: "Feature",
+        geometry: { type: "Point", coordinates: east },
+        properties: { buildingId: "T", accessible: true },
+      },
+    ],
+  });
+
+  const { result, rerender } = await renderHook(
+    (avoidStairs: boolean) =>
+      useGuidance(inaccessibleOriginGraph, "T", "Student Union", avoidStairs),
+    { initialProps: true },
+  );
+
+  expect(result.current).toMatchObject({
+    permission: "denied",
+    status: "denied",
+    route: null,
+  });
+
+  await rerender(false);
+  expect(result.current.route?.lengthMeters).toBeCloseTo(150, 2);
 });

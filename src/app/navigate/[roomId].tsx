@@ -1,12 +1,16 @@
+import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { MapAttribution } from "@/components/MapAttribution";
+import { NavigationFeedback } from "@/components/NavigationFeedback";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { colors } from "@/constants/colors";
 import { useCampus } from "@/context/CampusContext";
 import {
+  campusEntrances,
   campusGraph,
   campusWalkways,
   mainCampusEntranceBuildingId,
 } from "@/data/campusGraph";
-import { useBuildingsQuery } from "@/hooks/useCampusQueries";
+import { campusKeys, useBuildingsQuery } from "@/hooks/useCampusQueries";
 import { useGuidance } from "@/hooks/useGuidance";
 import { useGuidanceCamera } from "@/hooks/useGuidanceCamera";
 import type {
@@ -17,8 +21,14 @@ import type {
 } from "@/types/campus";
 import { buildIndoorSteps } from "@/utils/indoorSteps";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { type ComponentProps, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  Stack,
+  useIsFocused,
+  useLocalSearchParams,
+  useRouter,
+} from "expo-router";
+import { type ComponentProps, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Linking,
@@ -32,6 +42,8 @@ import {
 import MapView, { Marker, Polyline } from "react-native-maps";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+export { ErrorFallback as ErrorBoundary } from "@/components/ErrorBoundary";
+
 const maneuverIcons = {
   start: "arrow-up",
   "slight-left": "arrow-up-left-box",
@@ -43,21 +55,51 @@ const maneuverIcons = {
   arrive: "location",
 } satisfies Record<Maneuver["kind"], ComponentProps<typeof Ionicons>["name"]>;
 
-const entrances = [...campusGraph.nodes.values()].filter(
-  (node) => node.entrance,
-);
 const manualOrigin = `the ${mainCampusEntranceBuildingId} entrance`;
 
 function feet(meters: number) {
   return `${Math.round(meters * 3.281)} ft`;
 }
 
+function TripEstimate({
+  meters,
+  showArrival,
+}: {
+  meters: number;
+  showArrival: boolean;
+}) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!showArrival) return;
+    const timer = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, [showArrival]);
+  const minutes = Math.ceil(meters / 1.3 / 60);
+  const arrival = new Date(now + minutes * 60_000).toLocaleTimeString(
+    undefined,
+    {
+      hour: "numeric",
+      minute: "2-digit",
+    },
+  );
+  return (
+    <Text style={styles.tripValue}>
+      {`${minutes} min · ${feet(meters)}${showArrival ? " · Arrive by " + arrival : ""}`}
+    </Text>
+  );
+}
+
 function findDestination(
   buildings: CampusBuilding[],
-  roomId: string | undefined,
+  destinationId: string | undefined,
+  toBuilding: boolean,
 ) {
-  const key = roomId?.trim().toLowerCase();
+  const key = destinationId?.trim().toLowerCase();
   if (!key) return;
+  if (toBuilding) {
+    const building = buildings.find((item) => item.id.toLowerCase() === key);
+    return building && { building, room: undefined };
+  }
   for (const building of buildings) {
     const room = building.rooms.find(
       (candidate) =>
@@ -69,26 +111,68 @@ function findDestination(
 }
 
 export default function NavigationScreen() {
-  const { roomId } = useLocalSearchParams<{ roomId?: string | string[] }>();
+  const { roomId, target } = useLocalSearchParams<{
+    roomId?: string | string[];
+    target?: string | string[];
+  }>();
+  const queryClient = useQueryClient();
+
+  return (
+    <View style={styles.container}>
+      <Stack.Screen
+        options={{
+          title: "Directions",
+          headerTitleAlign: "center",
+          headerTitleStyle: {
+            color: colors.text,
+            fontSize: 18,
+            fontWeight: "600",
+          },
+          headerStyle: { backgroundColor: colors.white },
+          headerShadowVisible: false,
+          headerTintColor: colors.brand,
+        }}
+      />
+      <ErrorBoundary
+        onReset={() => {
+          void queryClient.resetQueries({ queryKey: campusKeys.buildings });
+        }}
+      >
+        <NavigationScreenContent roomId={roomId} target={target} />
+      </ErrorBoundary>
+    </View>
+  );
+}
+
+function NavigationScreenContent({
+  roomId,
+  target,
+}: {
+  roomId?: string | string[];
+  target?: string | string[];
+}) {
   const router = useRouter();
-  const { avoidStairs } = useCampus();
+  const { avoidStairs, accessibleOnly } = useCampus();
   const {
     data: buildings = [],
     isLoading,
     isError,
     refetch,
   } = useBuildingsQuery();
+  const toBuilding =
+    (Array.isArray(target) ? target[0] : target) === "building";
   const destination = findDestination(
     buildings,
     Array.isArray(roomId) ? roomId[0] : roomId,
+    toBuilding,
   );
 
   return (
-    <View style={styles.container}>
+    <>
       <Stack.Screen
         options={{
           title: destination
-            ? `Directions to ${destination.room.number}`
+            ? `Directions to ${destination.room?.number ?? destination.building.name}`
             : "Directions",
           headerTitleAlign: "center",
           headerTitleStyle: {
@@ -102,24 +186,23 @@ export default function NavigationScreen() {
         }}
       />
       {destination ? (
-        <RoomGuidance {...destination} avoidStairs={avoidStairs} />
+        <DestinationGuidance
+          {...destination}
+          avoidStairs={avoidStairs || accessibleOnly}
+        />
       ) : (
         <View style={styles.fallback}>
           {isLoading && <ActivityIndicator color={colors.brand} />}
           <Text style={styles.sectionTitle}>
             {isLoading
-              ? "Loading room…"
+              ? `Loading ${toBuilding ? "building" : "room"}…`
               : isError
-                ? "Couldn’t load campus rooms"
-                : "Room not found"}
+                ? `Couldn’t load campus ${toBuilding ? "buildings" : "rooms"}`
+                : `${toBuilding ? "Building" : "Room"} not found`}
           </Text>
           {!isLoading &&
             (isError ? (
-              <PrimaryButton
-                label="Try again"
-                accessibilityLabel="Retry loading campus rooms"
-                onPress={() => refetch()}
-              />
+              <PrimaryButton label="Try again" onPress={() => refetch()} />
             ) : (
               <PrimaryButton
                 label="Back to Search"
@@ -128,21 +211,22 @@ export default function NavigationScreen() {
             ))}
         </View>
       )}
-    </View>
+    </>
   );
 }
 
-function RoomGuidance({
+function DestinationGuidance({
   building,
   room,
   avoidStairs,
 }: {
   building: CampusBuilding;
-  room: CampusRoom;
+  room?: CampusRoom;
   avoidStairs: boolean;
 }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const focused = useIsFocused();
   const { status, permission, route, maneuvers, progress, position } =
     useGuidance(campusGraph, building.id, building.name, avoidStairs);
   const mapRef = useRef<MapView>(null);
@@ -160,10 +244,12 @@ function RoomGuidance({
   const stepIndex =
     selection && selection.route === route ? selection.index : 0;
   const manualStep = manual ? maneuvers[stepIndex] : undefined;
-  const indoors =
+  const atEntrance =
     status === "manual-indoors" ||
     status === "arrived" ||
     manualStep?.kind === "arrive";
+  const indoors = atEntrance && room != null;
+  const showOutdoorSteps = !atEntrance && maneuvers.length > 0;
   const coordinates = route?.coordinates ?? [];
   const walked =
     progress && progress.walkedMeters > 0
@@ -176,13 +262,22 @@ function RoomGuidance({
       : [];
   const entrance =
     coordinates[coordinates.length - 1] ??
-    entrances.find(
+    campusEntrances.find(
       (node) =>
         node.entrance?.buildingId === building.id &&
         (!avoidStairs || node.entrance.accessible),
     )?.coordinate;
 
   const next = manualStep ?? progress?.nextManeuver;
+  const approachingTurn =
+    status === "guiding" &&
+    next?.kind !== "arrive" &&
+    progress?.metersToNext != null &&
+    progress.metersToNext <= 15;
+  const cue =
+    status === "arrived"
+      ? maneuvers[maneuvers.length - 1]
+      : (manualStep ?? (approachingTurn ? next : undefined));
   const showTurn = (manual || status === "guiding") && next != null;
   const statusMessages = {
     asking: "Allow location access to start directions.",
@@ -192,7 +287,9 @@ function RoomGuidance({
       (avoidStairs
         ? `No step-free route from ${manualOrigin} to this building.`
         : `No walking route from ${manualOrigin} to this building.`),
-    "manual-indoors": `Start at ${manualOrigin}.`,
+    "manual-indoors": room
+      ? `Start at ${manualOrigin}.`
+      : `Your route starts and ends at ${manualOrigin}.`,
     "location-unavailable": "Location unavailable. Check Location Services.",
     "off-campus": "You’re outside the campus paths. Move closer to a walkway.",
     "no-route": avoidStairs
@@ -204,7 +301,7 @@ function RoomGuidance({
   };
   const bannerIcon = showTurn
     ? maneuverIcons[next.kind]
-    : indoors
+    : atEntrance
       ? "location"
       : status === "rerouting"
         ? "sync"
@@ -218,6 +315,13 @@ function RoomGuidance({
 
   return (
     <>
+      {focused && route && (
+        <NavigationFeedback
+          route={route}
+          cue={cue ?? undefined}
+          manual={manual}
+        />
+      )}
       <View style={styles.mapContainer}>
         <MapView
           ref={mapRef}
@@ -273,6 +377,7 @@ function RoomGuidance({
             </Marker>
           )}
         </MapView>
+        <MapAttribution />
         {camera.canRecenter && (
           <Pressable
             accessibilityRole="button"
@@ -328,7 +433,7 @@ function RoomGuidance({
       <View
         style={[
           styles.bottomDrawer,
-          (indoors || maneuvers.length > 0) && styles.expandedDrawer,
+          (indoors || showOutdoorSteps) && styles.expandedDrawer,
           { paddingBottom: Math.max(insets.bottom, 12) },
         ]}
       >
@@ -336,12 +441,18 @@ function RoomGuidance({
         <View style={styles.tripSummary}>
           <View style={styles.tripDetails}>
             {remainingMeters != null && (
-              <Text style={styles.tripValue}>
-                {`${Math.ceil(remainingMeters / 1.3 / 60)} min · ${feet(remainingMeters)}`}
-              </Text>
+              <TripEstimate
+                meters={remainingMeters}
+                showArrival={
+                  remainingMeters > 0 &&
+                  (manual || status === "guiding" || status === "rerouting")
+                }
+              />
             )}
             <Text style={styles.tripSubValue}>
-              Room {room.number} · {building.name}
+              {room
+                ? `Room ${room.number} · ${building.name}`
+                : `${building.name} entrance`}
             </Text>
           </View>
           {avoidStairs && (
@@ -367,7 +478,7 @@ function RoomGuidance({
             </ScrollView>
           </View>
         ) : (
-          maneuvers.length > 0 && (
+          showOutdoorSteps && (
             <View style={styles.stepsSection}>
               <Text style={styles.sectionTitle}>DIRECTIONS</Text>
               <ScrollView style={styles.stepsList} nestedScrollEnabled>
@@ -420,7 +531,9 @@ function RoomGuidance({
           label="End Route"
           iconName="close-circle-outline"
           variant="danger"
-          onPress={() => router.replace("/")}
+          onPress={() =>
+            router.canGoBack() ? router.back() : router.replace("/")
+          }
         />
       </View>
     </>
@@ -537,7 +650,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 4,
     borderRadius: 5,
-    backgroundColor: "#D1D5DB",
+    backgroundColor: colors.handle,
   },
   tripSummary: {
     flexDirection: "row",

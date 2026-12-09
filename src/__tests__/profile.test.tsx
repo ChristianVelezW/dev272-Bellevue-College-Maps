@@ -9,8 +9,12 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react-native";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 import ProfileScreen from "../app/(tabs)/profile";
-import { CampusProvider } from "../context/CampusContext";
+import {
+  CampusProvider,
+  readCampusPreferences,
+} from "../context/CampusContext";
 
 jest.mock("@/api/building", () => ({
   getBuildings: jest.fn(),
@@ -67,15 +71,25 @@ const mockSavedPlaces: SavedPlace[] = [
 let queryClient: QueryClient;
 
 async function renderProfile(ui: React.ReactElement) {
-  return await render(
-    <QueryClientProvider client={queryClient}>
-      <CampusProvider>{ui}</CampusProvider>
-    </QueryClientProvider>,
+  return render(
+    <SafeAreaProvider
+      initialMetrics={{
+        frame: { x: 0, y: 0, width: 390, height: 844 },
+        insets: { top: 44, right: 0, bottom: 34, left: 0 },
+      }}
+    >
+      <QueryClientProvider client={queryClient}>
+        <CampusProvider>{ui}</CampusProvider>
+      </QueryClientProvider>
+    </SafeAreaProvider>,
   );
 }
 
 beforeEach(() => {
+  jest.useFakeTimers();
   jest.clearAllMocks();
+  (getBuildings as jest.Mock).mockReset();
+  (getSavedPlaces as jest.Mock).mockReset();
   (getBuildings as jest.Mock).mockResolvedValue(mockBuildings);
   (getSavedPlaces as jest.Mock).mockResolvedValue(mockSavedPlaces);
   queryClient = new QueryClient({
@@ -90,9 +104,10 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await queryClient.cancelQueries();
   });
   queryClient.clear();
+  jest.useRealTimers();
 });
 
 describe("Profile Screen", () => {
@@ -119,6 +134,9 @@ describe("Profile Screen", () => {
   });
 
   test("displays error state and retries loading saved places", async () => {
+    (getBuildings as jest.Mock)
+      .mockRejectedValueOnce(new Error("Failed to load buildings"))
+      .mockResolvedValueOnce(mockBuildings);
     (getSavedPlaces as jest.Mock)
       .mockRejectedValueOnce(new Error("Failed to load saved places"))
       .mockResolvedValueOnce(mockSavedPlaces);
@@ -161,6 +179,15 @@ describe("Profile Screen", () => {
 
     expect(await screen.findByText("My Favourite Building")).toBeOnTheScreen();
     expect(screen.getByText("Building")).toBeOnTheScreen();
+    await fireEvent.press(
+      screen.getByRole("button", {
+        name: "Directions to My Favourite Building",
+      }),
+    );
+    expect(mockPush).toHaveBeenLastCalledWith({
+      pathname: "/navigate/[roomId]",
+      params: { roomId: "L", target: "building" },
+    });
   });
 
   test("opens the correct building and floor when a saved place is selected", async () => {
@@ -173,7 +200,15 @@ describe("Profile Screen", () => {
       params: {
         id: "L",
         floor: "3",
+        roomId: "L-302",
       },
+    });
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Directions to Quiet Study Room" }),
+    );
+    expect(mockPush).toHaveBeenLastCalledWith({
+      pathname: "/navigate/[roomId]",
+      params: { roomId: "L-302" },
     });
   });
 
@@ -207,6 +242,35 @@ describe("Profile Screen", () => {
 
     await fireEvent(stairsSwitch, "valueChange", true);
     expect(stairsSwitch.props.value).toBe(true);
+    expect(await readCampusPreferences()).toEqual({
+      accessibleOnly: true,
+      avoidStairs: true,
+    });
+    await fireEvent(accessibleSwitch, "valueChange", false);
+    const saved = await readCampusPreferences();
+    expect(saved).toEqual({ accessibleOnly: false, avoidStairs: true });
+    await screen.unmount();
+    await render(
+      <SafeAreaProvider
+        initialMetrics={{
+          frame: { x: 0, y: 0, width: 390, height: 844 },
+          insets: { top: 44, right: 0, bottom: 34, left: 0 },
+        }}
+      >
+        <QueryClientProvider client={queryClient}>
+          <CampusProvider initialPreferences={saved}>
+            <ProfileScreen />
+          </CampusProvider>
+        </QueryClientProvider>
+      </SafeAreaProvider>,
+    );
+    expect(
+      screen.getByRole("switch", { name: "Avoid Stairs" }).props.value,
+    ).toBe(true);
+    expect(
+      screen.getByRole("switch", { name: "Accessible Routes Only" }).props
+        .value,
+    ).toBe(false);
   });
 
   test("refreshes buildings and saved places on pull-to-refresh", async () => {
@@ -224,6 +288,48 @@ describe("Profile Screen", () => {
     await waitFor(() => {
       expect(getBuildings).toHaveBeenCalledTimes(1);
       expect(getSavedPlaces).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  test("keeps cached saved places visible when only buildings refresh fails", async () => {
+    await renderProfile(<ProfileScreen />);
+    expect(await screen.findByText("Quiet Study Room")).toBeOnTheScreen();
+    (getBuildings as jest.Mock).mockRejectedValueOnce(
+      new Error("Network request failed"),
+    );
+
+    const scrollView = screen.getByTestId("profile-scroll");
+    await act(async () => {
+      await scrollView.props.refreshControl.props.onRefresh();
+    });
+    await waitFor(() => {
+      expect(screen.getByText("Quiet Study Room")).toBeOnTheScreen();
+      expect(
+        screen.queryByText(
+          "Could not load your saved places. Check your connection and try again.",
+        ),
+      ).toBeNull();
+    });
+  });
+
+  test("keeps cached saved places visible when only saved places refresh fails", async () => {
+    await renderProfile(<ProfileScreen />);
+    expect(await screen.findByText("Quiet Study Room")).toBeOnTheScreen();
+    (getSavedPlaces as jest.Mock).mockRejectedValueOnce(
+      new Error("Network request failed"),
+    );
+
+    const scrollView = screen.getByTestId("profile-scroll");
+    await act(async () => {
+      await scrollView.props.refreshControl.props.onRefresh();
+    });
+    await waitFor(() => {
+      expect(screen.getByText("Quiet Study Room")).toBeOnTheScreen();
+      expect(
+        screen.queryByText(
+          "Could not load your saved places. Check your connection and try again.",
+        ),
+      ).toBeNull();
     });
   });
 });

@@ -1,5 +1,6 @@
 import { getBuildings } from "@/api/building";
 import SearchScreen from "@/app/(tabs)/search";
+import * as campusPreferences from "@/context/CampusContext";
 import { CampusProvider } from "@/context/CampusContext";
 import type { CampusBuilding } from "@/types/campus";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -87,8 +88,13 @@ async function renderSearch(ui: React.ReactElement) {
 }
 
 beforeEach(() => {
+  jest.useFakeTimers();
   jest.clearAllMocks();
   (getBuildings as jest.Mock).mockResolvedValue(mockBuildings);
+});
+
+afterEach(() => {
+  jest.useRealTimers();
 });
 
 test("filters as you type and clears the query to restore results", async () => {
@@ -127,11 +133,29 @@ test("retains category and accessibility filters and opens a room's building", a
   await fireEvent.press(screen.getByText("L-201"));
   expect(mockPush).toHaveBeenCalledWith({
     pathname: "/building/[id]",
-    params: { id: "L" },
+    params: { id: "L", roomId: "L-201", floor: "2" },
   });
   expect(
     screen.getByRole("button", { name: "Search again for L-201" }),
   ).toBeOnTheScreen();
+});
+
+test("opens directions for the selected room or building directly from search", async () => {
+  await renderSearch(<SearchScreen />);
+  await fireEvent.press(
+    await screen.findByRole("button", { name: "Directions to L-201" }),
+  );
+  expect(mockPush).toHaveBeenLastCalledWith({
+    pathname: "/navigate/[roomId]",
+    params: { roomId: "L-201" },
+  });
+  await fireEvent.press(
+    screen.getByRole("button", { name: "Directions to L Building" }),
+  );
+  expect(mockPush).toHaveBeenLastCalledWith({
+    pathname: "/navigate/[roomId]",
+    params: { roomId: "L", target: "building" },
+  });
 });
 
 test("remembers submitted searches once and recalls them across filters", async () => {
@@ -209,4 +233,22 @@ test("refreshes buildings and rooms on pull-to-refresh", async () => {
   await waitFor(() => {
     expect(getBuildings).toHaveBeenCalledTimes(1);
   });
+});
+
+test("the global accessibility preference filters rooms in search", async () => {
+  const preferences = jest
+    .spyOn(campusPreferences, "useCampus")
+    .mockReturnValue({
+      accessibleOnly: true,
+      avoidStairs: false,
+      setAccessibleOnly: jest.fn(),
+      setAvoidStairs: jest.fn(),
+    });
+  try {
+    await renderSearch(<SearchScreen />);
+    expect(await screen.findByText("L-201")).toBeOnTheScreen();
+    expect(screen.queryByText(/L-225/)).toBeNull();
+  } finally {
+    preferences.mockRestore();
+  }
 });

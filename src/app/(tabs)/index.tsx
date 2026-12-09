@@ -1,8 +1,10 @@
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,10 +12,18 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import MapView, { Marker, Polyline } from "react-native-maps";
+import { campusWalkways, getBuildingEntrance } from "@/data/campusGraph";
+import { MapAttribution } from "@/components/MapAttribution";
+import { DirectionsButton } from "../../components/DirectionsButton";
 import { Filter } from "../../components/Filter";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { colors } from "../../constants/colors";
-import { useBuildingsQuery } from "../../hooks/useCampusQueries";
+import { campusKeys, useBuildingsQuery } from "../../hooks/useCampusQueries";
+import { useQueryClient } from "@tanstack/react-query";
+import type { CampusBuilding } from "@/types/campus";
+
+export { ErrorFallback as ErrorBoundary } from "@/components/ErrorBoundary";
 
 type MapFilter = "Library" | "Food" | "Restrooms" | "Parking";
 
@@ -24,10 +34,39 @@ const MAP_FILTER_OPTIONS: MapFilter[] = [
   "Parking",
 ];
 
+const parkingGarage = { latitude: 47.585655, longitude: -122.147284 };
+
+function matchesFilter(building: CampusBuilding, filter: MapFilter | null) {
+  if (!filter) return true;
+  if (filter === "Parking") return false;
+  const tags = building.tags.map((tag) => tag.toLowerCase());
+  if (filter === "Food")
+    return building.category === "Dining" || tags.includes("food");
+  if (filter === "Library")
+    return building.category === "Library" || tags.includes("library");
+  return tags.includes("restrooms") || tags.includes("restroom");
+}
+
 export default function MapScreen() {
+  const queryClient = useQueryClient();
+
+  return (
+    <ErrorBoundary
+      onReset={() => {
+        void queryClient.resetQueries({ queryKey: campusKeys.buildings });
+      }}
+    >
+      <MapScreenContent />
+    </ErrorBoundary>
+  );
+}
+function MapScreenContent() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const [activeFilter, setActiveFilter] = useState<MapFilter>("Library");
+  const mapRef = useRef<MapView>(null);
+  const [mapReady, setMapReady] = useState(false);
+  const [activeFilter, setActiveFilter] = useState<MapFilter | null>(null);
+  const [selectedBuildingId, setSelectedBuildingId] = useState("D");
 
   const {
     data: buildings = [],
@@ -36,16 +75,41 @@ export default function MapScreen() {
     refetch,
   } = useBuildingsQuery();
 
-  const building = buildings.find(
-    (item) => item.id.toLowerCase() === "d" || item.code.toLowerCase() === "d",
+  const visibleBuildings = useMemo(
+    () => buildings.filter((item) => matchesFilter(item, activeFilter)),
+    [buildings, activeFilter],
   );
+  const building =
+    visibleBuildings.find((item) => item.id === selectedBuildingId) ??
+    visibleBuildings[0];
+
+  const pins = useMemo(
+    () =>
+      visibleBuildings.flatMap((item) => {
+        const coordinate = getBuildingEntrance(item.id);
+        return coordinate ? [{ building: item, coordinate }] : [];
+      }),
+    [visibleBuildings],
+  );
+
+  useEffect(() => {
+    if (!mapReady) return;
+    const coordinates =
+      activeFilter === "Parking"
+        ? [parkingGarage]
+        : pins.map((pin) => pin.coordinate);
+    if (coordinates.length === 1) {
+      mapRef.current?.animateCamera({ center: coordinates[0] });
+    } else if (coordinates.length > 1) {
+      mapRef.current?.fitToCoordinates(coordinates, {
+        edgePadding: { top: 32, right: 32, bottom: 38, left: 32 },
+        animated: false,
+      });
+    }
+  }, [mapReady, pins, activeFilter]);
 
   return (
     <View style={styles.container}>
-      <View style={[StyleSheet.absoluteFill, styles.mapLayer]}>
-        <Text style={styles.placeholder}>Campus map coming soon</Text>
-      </View>
-
       <View style={[styles.topOverlay, { paddingTop: insets.top + 9 }]}>
         <Pressable
           accessibilityRole="button"
@@ -69,7 +133,6 @@ export default function MapScreen() {
             Search building or room
           </Text>
         </Pressable>
-
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -81,13 +144,90 @@ export default function MapScreen() {
               key={option}
               label={option}
               isSelected={activeFilter === option}
-              onPress={() => setActiveFilter(option)}
+              onPress={() =>
+                setActiveFilter((current) =>
+                  current === option ? null : option,
+                )
+              }
             />
           ))}
         </ScrollView>
       </View>
 
-      {isLoading ? (
+      <View style={styles.mapLayer}>
+        <MapView
+          ref={mapRef}
+          onMapReady={() => setMapReady(true)}
+          testID="home-map"
+          style={StyleSheet.absoluteFill}
+          initialRegion={{
+            latitude: 47.58535,
+            longitude: -122.1482,
+            latitudeDelta: 0.009,
+            longitudeDelta: 0.009,
+          }}
+          moveOnMarkerPress={false}
+          toolbarEnabled={false}
+        >
+          {campusWalkways.map((line, index) => (
+            <Polyline
+              key={index}
+              coordinates={line}
+              strokeColor={colors.tintBorder}
+              strokeWidth={2}
+            />
+          ))}
+          {activeFilter === "Parking" && (
+            <Marker
+              testID="parking-garage-pin"
+              identifier="parking-garage"
+              coordinate={parkingGarage}
+              title="Campus Parking Garage"
+            />
+          )}
+          {pins.map(({ building: item, coordinate }) => {
+            const selected = item.id === building?.id;
+            return (
+              <Marker
+                key={item.id}
+                identifier={item.id}
+                testID={`building-pin-${item.id}`}
+                coordinate={coordinate}
+                title={item.name}
+                anchor={{ x: 0.5, y: 0.5 }}
+                zIndex={selected ? 1 : 0}
+                onPress={() => setSelectedBuildingId(item.id)}
+              >
+                <View style={[styles.pin, selected && styles.selectedPin]}>
+                  <Text
+                    style={[styles.pinCode, selected && styles.selectedPinCode]}
+                  >
+                    {item.code}
+                  </Text>
+                </View>
+              </Marker>
+            );
+          })}
+        </MapView>
+        <MapAttribution />
+      </View>
+
+      {activeFilter === "Parking" ? (
+        <View style={styles.buildingCard}>
+          <Text style={styles.buildingName}>Campus Parking Garage</Text>
+          <Pressable
+            accessibilityRole="link"
+            style={styles.detailsButton}
+            onPress={() =>
+              Linking.openURL(
+                "https://www.bellevuecollege.edu/maps-directions/parking-lots/",
+              )
+            }
+          >
+            <Text style={styles.detailsText}>Campus parking map</Text>
+          </Pressable>
+        </View>
+      ) : isLoading ? (
         <View style={styles.buildingCard}>
           <View style={styles.cardHandle} />
           <View style={styles.stateRow}>
@@ -97,7 +237,7 @@ export default function MapScreen() {
             </Text>
           </View>
         </View>
-      ) : isError ? (
+      ) : isError && !buildings.length ? (
         <View style={styles.buildingCard}>
           <View style={styles.cardHandle} />
           <Text style={styles.buildingName}>Could not load building info</Text>
@@ -114,6 +254,29 @@ export default function MapScreen() {
       ) : building ? (
         <View style={styles.buildingCard}>
           <View style={styles.cardHandle} />
+          {visibleBuildings.length > 1 && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.filterRow}
+            >
+              {visibleBuildings.map((item) => (
+                <Pressable
+                  key={item.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Select ${item.name}`}
+                  accessibilityState={{ selected: item.id === building.id }}
+                  onPress={() => setSelectedBuildingId(item.id)}
+                  style={[
+                    styles.buildingChoice,
+                    item.id === building.id && styles.selectedBuildingChoice,
+                  ]}
+                >
+                  <Text style={styles.choiceText}>{item.code}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          )}
           <View style={styles.buildingSummary}>
             <View style={styles.buildingTile}>
               <Text style={styles.buildingCode}>{building.code}</Text>
@@ -127,6 +290,7 @@ export default function MapScreen() {
               </Text>
             </View>
           </View>
+          <DirectionsButton buildingId={building.id} name={building.name} />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Details"
@@ -145,10 +309,18 @@ export default function MapScreen() {
             <Text style={styles.detailsText}>Details</Text>
           </Pressable>
         </View>
+      ) : activeFilter ? (
+        <View style={styles.buildingCard}>
+          <Text style={styles.buildingName}>No matches for {activeFilter}</Text>
+          <PrimaryButton
+            label="Clear filter"
+            onPress={() => setActiveFilter(null)}
+          />
+        </View>
       ) : (
         <View style={styles.buildingCard}>
           <View style={styles.cardHandle} />
-          <Text style={styles.buildingName}>Building D unavailable</Text>
+          <Text style={styles.buildingName}>No buildings available</Text>
           <Text style={styles.buildingSubtitle}>
             No building details are listed right now. Search to browse campus
             locations.
@@ -160,26 +332,42 @@ export default function MapScreen() {
 }
 
 const styles = StyleSheet.create({
+  buildingChoice: {
+    minHeight: 44,
+    minWidth: 44,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: colors.tintBorder,
+  },
+  selectedBuildingChoice: {
+    backgroundColor: colors.tint,
+    borderColor: colors.brand,
+  },
+  choiceText: { fontWeight: "600", color: colors.brand },
   container: {
     flex: 1,
   },
-  mapLayer: {
-    backgroundColor: colors.tint,
+  pin: {
+    minWidth: 26,
+    height: 26,
+    borderRadius: 13,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 16,
-    paddingBottom: 16,
+    paddingHorizontal: 3,
+    borderWidth: 1.5,
+    borderColor: colors.brand,
+    backgroundColor: colors.white,
   },
-  placeholder: {
-    fontSize: 14,
-    color: colors.secondaryText,
-  },
+  selectedPin: { backgroundColor: colors.brand, borderColor: colors.white },
+  pinCode: { color: colors.brand, fontSize: 13, fontWeight: "700" },
+  selectedPinCode: { color: colors.white },
+  mapLayer: { flex: 1, backgroundColor: colors.tint },
   topOverlay: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
     paddingHorizontal: 16,
+    paddingBottom: 10,
+    backgroundColor: colors.white,
   },
   searchBar: {
     height: 50,
@@ -219,10 +407,7 @@ const styles = StyleSheet.create({
     color: colors.gray,
   },
   buildingCard: {
-    position: "absolute",
-    bottom: 12,
-    left: 12,
-    right: 12,
+    margin: 12,
     backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: colors.tintBorder,

@@ -1,3 +1,5 @@
+import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -12,12 +14,16 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { DirectionsButton } from "../../components/DirectionsButton";
 import { Filter } from "../../components/Filter";
 import { LocationRow } from "../../components/LocationRow";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { colors } from "../../constants/colors";
-import { useBuildingsQuery } from "../../hooks/useCampusQueries";
+import { useCampus } from "../../context/CampusContext";
+import { campusKeys, useBuildingsQuery } from "../../hooks/useCampusQueries";
 import { CampusBuilding, CampusRoom } from "../../types/campus";
+
+export { ErrorFallback as ErrorBoundary } from "@/components/ErrorBoundary";
 
 type FilterOption = "All" | "Buildings" | "Rooms" | "Accessible";
 
@@ -46,8 +52,23 @@ const FILTER_OPTIONS: FilterOption[] = [
 ];
 
 export default function SearchScreen() {
+  const queryClient = useQueryClient();
+
+  return (
+    <ErrorBoundary
+      onReset={() => {
+        void queryClient.resetQueries({ queryKey: campusKeys.buildings });
+      }}
+    >
+      <SearchScreenContent />
+    </ErrorBoundary>
+  );
+}
+
+function SearchScreenContent() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { accessibleOnly } = useCampus();
   const inputRef = useRef<TextInput>(null);
   const [query, setQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<FilterOption>("All");
@@ -103,7 +124,8 @@ export default function SearchScreen() {
               building.name.toLowerCase().includes(normalizedQuery);
 
             const matchesAccessible =
-              activeFilter !== "Accessible" || room.is_accessible;
+              (!accessibleOnly && activeFilter !== "Accessible") ||
+              room.is_accessible;
 
             return matchesText && matchesAccessible;
           })
@@ -114,7 +136,7 @@ export default function SearchScreen() {
             buildingName: building.name,
           })),
       ),
-    [buildings, normalizedQuery, activeFilter],
+    [buildings, normalizedQuery, activeFilter, accessibleOnly],
   );
 
   const showRooms =
@@ -407,56 +429,71 @@ export default function SearchScreen() {
                   ) : null}
                 </View>
               );
-
             case "header":
               return (
                 <Text style={[styles.sectionTitle, styles.listHeaderItem]}>
                   {item.title}
                 </Text>
               );
-
             case "empty":
               return (
                 <Text style={[styles.emptyText, styles.listRowItem]}>
                   {item.message}
                 </Text>
               );
-
             case "room":
               return (
-                <View style={styles.listRowItem}>
-                  <LocationRow
-                    title={item.room.number}
-                    subtitle={`${item.room.buildingName} · Floor ${item.room.floor} · ${item.room.name}`}
-                    variant="building"
-                    badge={item.room.buildingCode}
-                    accessibilityLabel={`${item.room.number}, ${item.room.buildingName}, Floor ${item.room.floor}, ${item.room.name}${item.room.is_accessible ? ", Accessible" : ""}`}
-                    onPress={() => {
-                      rememberSearch(query || item.room.number);
-                      router.push({
-                        pathname: "/building/[id]",
-                        params: { id: item.room.buildingId },
-                      });
-                    }}
+                <View style={[styles.listRowItem, styles.resultRow]}>
+                  <View style={styles.resultDetails}>
+                    <LocationRow
+                      title={item.room.number}
+                      subtitle={`${item.room.buildingName} · Floor ${item.room.floor} · ${item.room.name}`}
+                      variant="building"
+                      badge={item.room.buildingCode}
+                      accessibilityLabel={`${item.room.number}, ${item.room.buildingName}, Floor ${item.room.floor}, ${item.room.name}${item.room.is_accessible ? ", Accessible" : ""}`}
+                      onPress={() => {
+                        rememberSearch(query || item.room.number);
+                        router.push({
+                          pathname: "/building/[id]",
+                          params: {
+                            id: item.room.buildingId,
+                            roomId: item.room.id,
+                            floor: String(item.room.floor),
+                          },
+                        });
+                      }}
+                    />
+                  </View>
+                  <DirectionsButton
+                    buildingId={item.room.buildingId}
+                    roomId={item.room.id}
+                    name={item.room.number}
+                    onPress={() => rememberSearch(query || item.room.number)}
                   />
                 </View>
               );
-
             case "building":
               return (
-                <View style={styles.listRowItem}>
-                  <LocationRow
-                    title={item.building.name}
-                    subtitle={`${item.building.floors.length} ${item.building.floors.length === 1 ? "floor" : "floors"} · ${item.building.hours}`}
-                    variant="building"
-                    badge={item.building.code}
-                    onPress={() => {
-                      rememberSearch(query || item.building.name);
-                      router.push({
-                        pathname: "/building/[id]",
-                        params: { id: item.building.id },
-                      });
-                    }}
+                <View style={[styles.listRowItem, styles.resultRow]}>
+                  <View style={styles.resultDetails}>
+                    <LocationRow
+                      title={item.building.name}
+                      subtitle={`${item.building.floors.length} ${item.building.floors.length === 1 ? "floor" : "floors"} · ${item.building.hours}`}
+                      variant="building"
+                      badge={item.building.code}
+                      onPress={() => {
+                        rememberSearch(query || item.building.name);
+                        router.push({
+                          pathname: "/building/[id]",
+                          params: { id: item.building.id },
+                        });
+                      }}
+                    />
+                  </View>
+                  <DirectionsButton
+                    buildingId={item.building.id}
+                    name={item.building.name}
+                    onPress={() => rememberSearch(query || item.building.name)}
                   />
                 </View>
               );
@@ -468,6 +505,8 @@ export default function SearchScreen() {
 }
 
 const styles = StyleSheet.create({
+  resultRow: { flexDirection: "row", alignItems: "center" },
+  resultDetails: { flex: 1, minWidth: 0 },
   screen: { flex: 1, backgroundColor: colors.white },
   container: { paddingBottom: 24 },
   header: {
@@ -527,10 +566,12 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   filterChip: {
-    minHeight: 34,
+    minHeight: 44,
+    minWidth: 44,
     justifyContent: "center",
+    alignItems: "center",
     backgroundColor: colors.surface,
-    borderRadius: 17,
+    borderRadius: 22,
     paddingHorizontal: 14,
     paddingVertical: 6,
   },

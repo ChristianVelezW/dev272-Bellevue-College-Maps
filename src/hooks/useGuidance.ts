@@ -18,7 +18,7 @@ import {
   snapToNetwork,
 } from "@/utils/routing";
 
-type Permission = "asking" | "granted" | "denied";
+type Permission = "asking" | "granted" | "denied" | "unavailable";
 type Guidance = {
   status:
     | "asking"
@@ -64,23 +64,23 @@ export function useGuidance(
     let requested = false;
     async function checkPermission(request: boolean) {
       const check = ++permissionCheck;
-      let granted: boolean;
+      let next: Permission;
       try {
         const response = await (request
           ? Location.requestForegroundPermissionsAsync()
           : Location.getForegroundPermissionsAsync());
-        granted = response.granted;
+        next = response.granted ? "granted" : "denied";
       } catch {
         if (!request) return;
-        granted = false;
+        next = "unavailable";
       }
       if (!active || check !== permissionCheck) return;
       requested = true;
-      if (!granted) {
+      if (next !== "granted") {
         lastPosition.current = null;
         setGuidance(initialGuidance);
       }
-      setPermission(granted ? "granted" : "denied");
+      setPermission(next);
     }
     void checkPermission(true);
     const listener = AppState.addEventListener("change", (state) => {
@@ -189,7 +189,9 @@ export function useGuidance(
   const manual = useMemo<Guidance | null>(() => {
     if (permission !== "denied") return null;
     const mainCampusEntrance = [...graph.nodes.values()].find(
-      (node) => node.entrance?.buildingId === mainCampusEntranceBuildingId,
+      (node) =>
+        node.entrance?.buildingId === mainCampusEntranceBuildingId &&
+        (!avoidStairs || node.entrance.accessible),
     );
     const route = mainCampusEntrance
       ? shortestRoute(
@@ -215,6 +217,11 @@ export function useGuidance(
   return {
     ...guidance,
     permission,
-    status: permission === "granted" ? guidance.status : permission,
+    status:
+      permission === "unavailable"
+        ? "location-unavailable"
+        : permission === "granted"
+          ? guidance.status
+          : permission,
   };
 }
