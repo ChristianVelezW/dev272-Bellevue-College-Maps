@@ -8,8 +8,8 @@ Our app is made to help students, faculty and visitors find places on the Bellev
 
 > _Add screenshots (`docs/screenshots/...`) and update the links below with your final presentation slides (PDF) and 60–90 second backup demo video before tagging `v1.0.0`._
 
-- **Presentation Slides (PDF):** `docs/presentation-slides.pdf` _(pending upload)_
-- **Backup Demo Video (60–90s):** `docs/demo-video.mp4` _(pending upload)_
+- **Presentation Slides (PDF):** `docs/BC-Maps-Presentation-Final.pdf` _(pending upload)_
+- **Backup Demo Video (210s):** `docs/DEV272.mp4` _(pending upload)_
 
 ## Team Members and Roles
 
